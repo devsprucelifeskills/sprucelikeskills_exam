@@ -76,6 +76,7 @@ export default function Sidebar({ role }: SidebarProps) {
 
   const studentLinks: SidebarLink[] = [
     { label: "Available Exams", href: "/dashboard/exams", icon: icons.available },
+    { label: "View Results", href: "/dashboard/my-results", icon: icons.results },
   ];
 
   const links: SidebarLink[] = isAdminOrTrainer ? adminLinks : studentLinks;

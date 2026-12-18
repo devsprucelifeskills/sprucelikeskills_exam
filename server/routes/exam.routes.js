@@ -709,7 +709,7 @@ router.get("/available", isAuthenticated, async (req, res) => {
                 isMockExam: { $ne: true },
                 is_mock: { $ne: true }
             })
-            .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId")
+            .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId showResult")
             .lean();
         }
 
@@ -720,7 +720,7 @@ router.get("/available", isAuthenticated, async (req, res) => {
             isMockExam: { $ne: true },
             is_mock: { $ne: true }
         })
-        .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId")
+        .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId showResult")
         .lean();
 
         // Fetch actual exams linked to event if eventId parameter is passed (excluding mock tests)
@@ -732,7 +732,7 @@ router.get("/available", isAuthenticated, async (req, res) => {
                 isMockExam: { $ne: true },
                 is_mock: { $ne: true }
             })
-            .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId")
+            .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId showResult")
             .lean();
         }
 

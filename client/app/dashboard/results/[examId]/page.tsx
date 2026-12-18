@@ -18,6 +18,7 @@ export default function ExamResultsPage({ params }: { params: Promise<{ examId: 
   const [stats, setStats] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [reconducting, setReconducting] = useState<string | null>(null);
+  const [selectedResult, setSelectedResult] = useState<any>(null);
 
   const [filterStartDate, setFilterStartDate] = useState("");
   const [filterEndDate, setFilterEndDate] = useState("");
@@ -50,6 +51,42 @@ export default function ExamResultsPage({ params }: { params: Promise<{ examId: 
   };
 
   const filteredResults = getFilteredResults();
+
+  const getReviewQuestions = () => {
+    if (!selectedResult || !exam?.questions) return [];
+
+    const selectedAnswers = new Map(
+      (selectedResult.answers || []).map((answer: any) => {
+        const rawSelection = answer.selectedOptionIndex;
+        const selectedOptionIndex =
+          rawSelection === null || rawSelection === undefined
+            ? null
+            : Number(rawSelection);
+        return [String(answer.questionIndex), selectedOptionIndex];
+      })
+    );
+    const assignedIndices = (selectedResult.answers || []).map((answer: any) => answer.questionIndex);
+    const indices = assignedIndices.length > 0
+      ? assignedIndices
+      : exam.questions.map((_: any, index: number) => index);
+
+    return indices.map((questionIndex: number, orderIndex: number) => {
+      const question = exam.questions[questionIndex];
+      if (!question) return null;
+      const selectedOptionIndex = selectedAnswers.has(String(questionIndex))
+        ? selectedAnswers.get(String(questionIndex))
+        : null;
+      return {
+        displayIndex: orderIndex + 1,
+        question,
+        selectedOptionIndex,
+        isAnswered: selectedOptionIndex !== null,
+        isCorrect: selectedOptionIndex !== null && selectedOptionIndex === question.correctOptionIndex,
+      };
+    }).filter(Boolean);
+  };
+
+  const reviewQuestions = getReviewQuestions();
 
   const exportToExcel = () => {
     if (!filteredResults.length || !exam) return;
@@ -370,20 +407,28 @@ export default function ExamResultsPage({ params }: { params: Promise<{ examId: 
                           </span>
                         </td>
                         <td className="p-4 text-center">
-                          <button
-                            onClick={() => handleReconduct(result)}
-                            disabled={reconducting === result._id}
-                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800 text-xs font-bold hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-                          >
-                            {reconducting === result._id ? (
-                              <>
-                                <div className="w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                                Processing...
-                              </>
-                            ) : (
-                              <>🔄 Reconduct</>
-                            )}
-                          </button>
+                          <div className="flex items-center justify-center gap-2">
+                            <button
+                              onClick={() => setSelectedResult(result)}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold hover:bg-blue-100 transition-colors"
+                            >
+                              Review Answers
+                            </button>
+                            <button
+                              onClick={() => handleReconduct(result)}
+                              disabled={reconducting === result._id}
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800 text-xs font-bold hover:bg-amber-100 dark:hover:bg-amber-900/40 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+                            >
+                              {reconducting === result._id ? (
+                                <>
+                                  <div className="w-3 h-3 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                                  Processing...
+                                </>
+                              ) : (
+                                <>🔄 Reconduct</>
+                              )}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -394,6 +439,74 @@ export default function ExamResultsPage({ params }: { params: Promise<{ examId: 
           )}
         </main>
       </div>
+
+      {selectedResult && (
+        <div className="fixed inset-0 z-[100] bg-zinc-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-4xl max-h-[90vh] overflow-hidden bg-white rounded-3xl shadow-2xl flex flex-col">
+            <div className="p-6 border-b border-zinc-200 flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-black text-zinc-900">Attempt Review</h2>
+                <p className="text-sm text-zinc-500 mt-1">
+                  {selectedResult.studentName} · {selectedResult.studentEmail}
+                </p>
+              </div>
+              <button
+                onClick={() => setSelectedResult(null)}
+                className="w-10 h-10 rounded-xl bg-zinc-100 text-zinc-600 font-bold hover:bg-zinc-200"
+                aria-label="Close attempt review"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="p-6 overflow-y-auto space-y-4">
+              {reviewQuestions.length === 0 ? (
+                <p className="text-zinc-500 text-center py-10">No attempt answers are available.</p>
+              ) : reviewQuestions.map((item: any) => (
+                <div key={item.displayIndex} className="border border-zinc-200 rounded-2xl p-5">
+                  <div className="flex items-start justify-between gap-4 mb-4">
+                    <p className="font-bold text-zinc-900">
+                      {item.displayIndex}. {item.question.text}
+                    </p>
+                    <span className={`shrink-0 px-3 py-1 rounded-full text-xs font-black ${
+                      !item.isAnswered
+                        ? "bg-amber-100 text-amber-700"
+                        : item.isCorrect
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-rose-100 text-rose-700"
+                    }`}>
+                      {!item.isAnswered ? "UNANSWERED" : item.isCorrect ? "CORRECT" : "INCORRECT"}
+                    </span>
+                  </div>
+                  <div className="grid gap-2">
+                    {item.question.options.map((option: string, optionIndex: number) => {
+                      const isSelected = item.selectedOptionIndex === optionIndex;
+                      const isCorrect = item.question.correctOptionIndex === optionIndex;
+                      return (
+                        <div
+                          key={optionIndex}
+                          className={`p-3 rounded-xl border text-sm ${
+                            isCorrect
+                              ? "bg-emerald-50 border-emerald-300 text-emerald-900"
+                              : isSelected
+                                ? "bg-rose-50 border-rose-300 text-rose-900"
+                                : "bg-zinc-50 border-zinc-200 text-zinc-700"
+                          }`}
+                        >
+                          <span className="font-bold mr-2">{String.fromCharCode(65 + optionIndex)}.</span>
+                          {option}
+                          {isSelected && <span className="ml-2 text-xs font-black">(STUDENT ANSWER)</span>}
+                          {isCorrect && <span className="ml-2 text-xs font-black">(CORRECT)</span>}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

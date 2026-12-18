@@ -122,12 +122,19 @@ function AvailableExamsContent() {
                   </div>
 
                   {exam.isAttempted ? (
-                    <Link
-                      href="#"
-                      className="w-full py-3 md:py-4 rounded-xl md:rounded-2xl bg-zinc-100 text-zinc-800 font-black text-[10px] md:text-xs text-center block hover:bg-zinc-900 hover:text-white transition-all duration-300"
-                    >
-                      completed
-                    </Link>
+                    <div className="flex flex-col gap-2">
+                      <span className="w-full py-3 md:py-4 rounded-xl md:rounded-2xl bg-zinc-100 text-zinc-500 font-black text-[10px] md:text-xs text-center block">
+                        COMPLETED
+                      </span>
+                      {exam.showResult && (
+                        <Link
+                          href={`/dashboard/my-results/${exam._id}`}
+                          className="w-full py-3 md:py-4 rounded-xl md:rounded-2xl bg-blue-600 text-white font-black text-[10px] md:text-xs text-center block hover:bg-blue-700 transition-all duration-300 shadow-lg shadow-blue-500/20"
+                        >
+                          VIEW RESULT
+                        </Link>
+                      )}
+                    </div>
                   ) : (
                     <Link
                       href={`/dashboard/exams/${exam._id}`}
