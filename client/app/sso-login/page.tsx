@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import axios from "axios";
@@ -57,17 +58,20 @@ function SSOLoginContent() {
           setStatus("error");
           setErrorMessage(res.data.message || "SSO ticket authentication failed.");
         }
-      } catch (err: any) {
-        console.error("SSO Login Error:", err);
+      } catch (err) {
+        if (!axios.isAxiosError(err) || !err.response || err.response.status >= 500) {
+          console.error("SSO Login Error:", err);
+        }
         setStatus("error");
         setErrorMessage(
-          err.response?.data?.message || "SSO ticket expired or invalid."
+          (axios.isAxiosError<{ message?: string }>(err) ? err.response?.data?.message : undefined) ||
+            "SSO ticket expired or invalid."
         );
       }
     };
 
     handleSSO();
-  }, [ticket, router]);
+  }, [ticket, examIdParam, router]);
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-zinc-50 px-4 font-sans">
@@ -103,18 +107,26 @@ function SSOLoginContent() {
 
         {status === "error" && (
           <div className="flex flex-col items-center py-6">
+            <Image
+              src="/spruceLogo.png"
+              alt="Spruce Academia"
+              width={180}
+              height={79}
+              className="h-auto w-40 mb-6"
+              priority
+            />
             <div className="w-16 h-16 bg-red-100 text-red-600 rounded-full flex items-center justify-center text-3xl mb-6">
               ⚠️
             </div>
-            <h2 className="text-xl font-extrabold text-zinc-900 mb-2">
+            <h1 className="text-xl font-extrabold text-zinc-900 mb-2">
               Authentication Failed
-            </h2>
+            </h1>
             <p className="text-sm text-red-500 font-medium mb-6">
               {errorMessage}
             </p>
             <button
               onClick={() => router.push("/")}
-              className="w-full py-3 bg-zinc-900 hover:bg-zinc-800 text-white font-bold rounded-xl text-sm transition-all shadow-lg"
+              className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-sm transition-all shadow-lg"
             >
               Return to Login
             </button>

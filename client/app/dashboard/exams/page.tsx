@@ -7,6 +7,28 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import Sidebar from "@/components/Sidebar";
+import { formatExamDuration } from "@/lib/formatExamDuration";
+
+interface ExamUser {
+  name: string;
+  email: string;
+  role: string;
+}
+
+interface AvailableExam {
+  _id: string;
+  title: string;
+  description?: string;
+  duration: number | string | null;
+  totalMarks: number;
+  batchName?: string;
+  isPublic?: boolean;
+  eventId?: string | null;
+  isAttempted?: boolean;
+  showResult?: boolean;
+  is_mock?: boolean;
+  isMockExam?: boolean;
+}
 
 function AvailableExamsContent() {
   const router = useRouter();
@@ -14,24 +36,30 @@ function AvailableExamsContent() {
   const eventId = searchParams.get("eventId");
 
   const [loading, setLoading] = useState(true);
-  const [exams, setExams] = useState<any[]>([]);
-  const [user, setUser] = useState<any>(null);
+  const [exams, setExams] = useState<AvailableExam[]>([]);
+  const [user, setUser] = useState<ExamUser | null>(null);
 
   useEffect(() => {
     const init = async () => {
       try {
-        const userRes = await axios.get(`${API_URL}/api/auth/me`, { withCredentials: true });
+        const userRes = await axios.get<{ success: boolean; user: ExamUser }>(
+          `${API_URL}/api/auth/me`,
+          { withCredentials: true }
+        );
         if (userRes.data.success) {
           setUser(userRes.data.user);
           // Pass eventId query param if available (from SSO redirect)
           const url = eventId
             ? `${API_URL}/api/exam/available?eventId=${eventId}`
             : `${API_URL}/api/exam/available`;
-          const examsRes = await axios.get(url, { withCredentials: true });
+          const examsRes = await axios.get<{ success: boolean; exams: AvailableExam[] }>(
+            url,
+            { withCredentials: true }
+          );
           if (examsRes.data.success) {
             // Strictly show only actual exams; filter out any mock tests
             const actualExamsOnly = (examsRes.data.exams || []).filter(
-              (e: any) => !e.is_mock && !e.isMockExam
+              (exam) => !exam.is_mock && !exam.isMockExam
             );
             setExams(actualExamsOnly);
           }
@@ -63,7 +91,7 @@ function AvailableExamsContent() {
       <div className="flex flex-1 overflow-hidden">
         <Sidebar role={user.role} />
 
-        <main className="flex-1 overflow-y-auto p-4 md:p-8 max-w-6xl mx-auto w-full pb-20">
+        <main className="min-w-0 flex-1 overflow-y-auto p-4 md:p-8 max-w-6xl mx-auto w-full pb-20">
           <header className="mb-8 md:mb-12 animate-in fade-in slide-in-from-top-4 duration-700">
             <div className="inline-flex items-center gap-2 px-3 py-1 bg-blue-50 text-blue-600 rounded-full text-[10px] font-black uppercase tracking-wider mb-4 border border-blue-100">
               Active Assessments
@@ -76,7 +104,7 @@ function AvailableExamsContent() {
             <div className="bg-white rounded-[32px] md:rounded-[40px] p-10 md:p-20 text-center border border-zinc-100 shadow-xl shadow-zinc-200/50 animate-in zoom-in-95 duration-700">
               <div className="text-5xl md:text-7xl mb-6">📭</div>
               <h3 className="text-xl md:text-2xl font-black text-zinc-900 mb-2">No Exams Available</h3>
-              <p className="text-zinc-500 text-sm md:text-base font-medium max-w-sm mx-auto">You don't have any pending assessments assigned to your batches right now.</p>
+              <p className="text-zinc-500 text-sm md:text-base font-medium max-w-sm mx-auto">You don&apos;t have any pending assessments assigned to your batches right now.</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
@@ -113,7 +141,7 @@ function AvailableExamsContent() {
 
                     <div className="flex items-center gap-6 text-[10px] md:text-xs font-bold text-zinc-400 mb-8">
                       <div className="flex items-center gap-2">
-                        <span className="text-base md:text-lg">⏱️</span> {exam.duration}m
+                        <span className="text-base md:text-lg">⏱️</span> {formatExamDuration(exam.duration)}
                       </div>
                       <div className="flex items-center gap-2">
                         <span className="text-base md:text-lg">🎯</span> {exam.totalMarks} Marks
