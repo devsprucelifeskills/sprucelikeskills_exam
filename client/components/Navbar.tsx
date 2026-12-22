@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import axios from "axios";
 import { API_URL } from "@/lib/api";
@@ -16,7 +17,7 @@ interface NavbarProps {
 
 export default function Navbar({ user }: NavbarProps) {
   const router = useRouter();
-  const { toggleSidebar } = useSidebar();
+  const { isOpen, toggleSidebar } = useSidebar();
 
   const handleLogout = async () => {
     try {
@@ -46,21 +47,25 @@ export default function Navbar({ user }: NavbarProps) {
         <button
           onClick={toggleSidebar}
           className="p-2 -ml-1 text-zinc-500 hover:bg-zinc-50 rounded-lg md:hidden transition-colors"
-          aria-label="Toggle Menu"
+          aria-label={isOpen ? "Close menu" : "Open menu"}
+          aria-expanded={isOpen}
+          aria-controls="dashboard-sidebar"
         >
           <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
           </svg>
         </button>
 
-        <Image
-          src="/spruceLogo.png"
-          alt="Spruce Logo"
-          width={130}
-          height={40}
-          className="h-7 md:h-9 w-auto"
-          priority
-        />
+        <Link href="/dashboard" aria-label="Spruce Academia dashboard">
+          <Image
+            src="/spruceLogo.png"
+            alt="Spruce Logo"
+            width={82}
+            height={36}
+            className="h-7 md:h-9 w-auto"
+            priority
+          />
+        </Link>
         <div className="h-6 w-px bg-zinc-100 hidden md:block mx-2" />
         <span className="hidden md:block text-[10px] font-black text-zinc-400 uppercase tracking-[0.2em]">
           Examination Platform
@@ -80,6 +85,7 @@ export default function Navbar({ user }: NavbarProps) {
 
         <button
           onClick={handleLogout}
+          aria-label="Logout"
           className="group flex items-center gap-2 px-3 md:px-4 py-2 rounded-lg md:rounded-xl border border-zinc-100 text-[10px] md:text-xs font-black text-zinc-500 hover:bg-zinc-900 hover:text-white hover:border-zinc-900 transition-all duration-300"
         >
           <svg className="w-4 h-4 group-hover:-translate-x-0.5 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">

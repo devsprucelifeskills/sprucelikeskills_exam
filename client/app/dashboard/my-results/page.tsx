@@ -7,20 +7,50 @@ import { useRouter } from "next/navigation";
 import Navbar from "@/components/Navbar";
 import Sidebar from "@/components/Sidebar";
 
+interface ResultsUser {
+  name: string;
+  email: string;
+  role: string;
+}
+
+interface ResultExam {
+  _id: string;
+  title?: string;
+  passingScore?: number;
+  totalMarks?: number;
+  showResult?: boolean;
+  is_mock?: boolean;
+  isMockExam?: boolean;
+}
+
+interface ExamResult {
+  _id: string;
+  examId?: ResultExam | null;
+  createdAt: string;
+  score?: number | null;
+  isPassed?: boolean | null;
+}
+
 export default function MyResults() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
-  const [results, setResults] = useState<any[]>([]);
-  const [user, setUser] = useState<any>(null);
+  const [results, setResults] = useState<ExamResult[]>([]);
+  const [user, setUser] = useState<ResultsUser | null>(null);
 
   useEffect(() => {
     const init = async () => {
       try {
-        const userRes = await axios.get(`${API_URL}/api/auth/me`, { withCredentials: true });
+        const userRes = await axios.get<{ success: boolean; user: ResultsUser }>(
+          `${API_URL}/api/auth/me`,
+          { withCredentials: true }
+        );
         if (userRes.data.success) {
           setUser(userRes.data.user);
           
-          const resultsRes = await axios.get(`${API_URL}/api/exam/my-results/all`, { withCredentials: true });
+          const resultsRes = await axios.get<{ success: boolean; results: ExamResult[] }>(
+            `${API_URL}/api/exam/my-results/all`,
+            { withCredentials: true }
+          );
           if (resultsRes.data.success) {
             setResults(resultsRes.data.results);
           }
@@ -52,7 +82,7 @@ export default function MyResults() {
       <div className="flex flex-1 overflow-hidden">
         <Sidebar role={user.role} />
         
-        <main className="flex-1 overflow-y-auto p-8 max-w-6xl mx-auto w-full">
+        <main className="min-w-0 flex-1 overflow-y-auto p-4 md:p-8 max-w-6xl mx-auto w-full">
           <header className="mb-8">
             <h1 className="text-3xl font-extrabold text-zinc-900 ">My Results</h1>
             <p className="text-zinc-500  mt-2">View your past exam performances and scores.</p>
@@ -62,12 +92,12 @@ export default function MyResults() {
             <div className="bg-white  rounded-3xl p-12 text-center border border-zinc-100  shadow-sm">
               <div className="text-5xl mb-4">📊</div>
               <h3 className="text-xl font-bold text-zinc-900  mb-2">No Results Found</h3>
-              <p className="text-zinc-500 ">You haven't completed any exams yet.</p>
+              <p className="text-zinc-500 ">You haven&apos;t completed any exams yet.</p>
             </div>
           ) : (
             <div className="bg-white  rounded-3xl shadow-sm border border-zinc-100  overflow-hidden">
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
+              <div className="max-w-full overflow-x-auto">
+                <table className="w-full min-w-[700px] text-left border-collapse">
                   <thead>
                     <tr className="bg-zinc-50  text-zinc-500  text-sm uppercase tracking-wider">
                       <th className="p-4 font-semibold border-b border-zinc-200 ">Exam Title</th>
@@ -79,12 +109,13 @@ export default function MyResults() {
                   </thead>
                   <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
                     {results.map((result) => {
+                      const examId = result.examId;
                       const canView = !!(
-                        result.examId?.showResult ||
+                        examId?.showResult ||
                         user?.role === "admin" ||
                         user?.role === "trainer" ||
-                        result.examId?.is_mock ||
-                        result.examId?.isMockExam
+                        examId?.is_mock ||
+                        examId?.isMockExam
                       );
 
                       return (
@@ -93,7 +124,7 @@ export default function MyResults() {
                             <p className="font-bold text-zinc-900 ">{result.examId?.title || "Deleted Exam"}</p>
                             <p className="text-xs text-zinc-500 ">Passing Score: {result.examId?.passingScore}</p>
                           </td>
-                          <td className="p-4 text-zinc-600 ">
+                          <td className="p-4 text-zinc-600 whitespace-nowrap">
                             {new Date(result.createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
                           </td>
                           <td className="p-4 font-mono font-bold text-zinc-900 ">
@@ -123,10 +154,10 @@ export default function MyResults() {
                             )}
                           </td>
                           <td className="p-4 text-right">
-                            {result.examId ? (
+                            {examId ? (
                               canView ? (
                                 <button
-                                  onClick={() => router.push(`/dashboard/my-results/${result.examId._id}`)}
+                                  onClick={() => router.push(`/dashboard/my-results/${examId._id}`)}
                                   className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-50 text-blue-600 rounded-xl font-bold text-xs hover:bg-blue-600 hover:text-white transition-all shadow-sm"
                                 >
                                   <span>Review Answers</span>
