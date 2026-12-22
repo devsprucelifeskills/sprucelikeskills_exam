@@ -71,6 +71,10 @@ export default function ManageExams() {
   }, [router]);
 
   const handleToggleActive = async (examId: string) => {
+    const target = exams.find((e) => e._id === examId);
+    const action = target?.isActive ? "deactivate" : "activate";
+    if (!confirm(`Are you sure you want to ${action} "${target?.title || "this exam"}"?`)) return;
+
     try {
       const res = await axios.patch(`${API_URL}/api/exam/admin/toggle-active/${examId}`, {}, { withCredentials: true });
       if (res.data.success) {
@@ -85,6 +89,12 @@ export default function ManageExams() {
   };
 
   const handleToggleShowResult = async (examId: string) => {
+    const target = exams.find((e) => e._id === examId);
+    const message = target?.showResult
+      ? `Are you sure you want to hide results for "${target?.title || "this exam"}"?`
+      : `Are you sure you want to publish results for "${target?.title || "this exam"}"?`;
+    if (!confirm(message)) return;
+
     try {
       const res = await axios.patch(`${API_URL}/api/exam/admin/toggle-show-result/${examId}`, {}, { withCredentials: true });
       if (res.data.success) {
