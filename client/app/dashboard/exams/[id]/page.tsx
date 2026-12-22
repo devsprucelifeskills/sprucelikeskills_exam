@@ -11,6 +11,8 @@ interface Answer {
   selectedOptionIndex: number;
 }
 
+const MAX_VIOLATIONS = 3;
+
 function InstructionItem({ icon, title, desc }: { icon: string; title: string; desc: string }) {
   return (
     <div className="flex gap-4">
@@ -323,7 +325,7 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
     warningsCountRef.current = nextCount;
     setWarningsCount(nextCount);
 
-    if (nextCount >= 3) {
+    if (nextCount >= MAX_VIOLATIONS) {
       setWarningMessage(`Repeated anti-cheating violations detected due to ${reason}. Your exam is being automatically submitted.`);
       setShowWarningModal(true);
       isWarningModalOpenRef.current = true;
@@ -612,6 +614,7 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
   const answeredCount = answers.length;
   const reviewCount = reviewIndices.length;
   const isWarning = timeLeft !== null && timeLeft < 300;
+  const remainingAttempts = Math.max(0, MAX_VIOLATIONS - warningsCount);
 
   return (
     <div className={`min-h-screen bg-white font-sans ${exam?.enableAntiCheating && phase === "exam" ? "select-none" : ""}`}>
@@ -626,19 +629,26 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
             <p className="text-zinc-600 mb-6 leading-relaxed font-medium text-sm">
               {warningMessage}
             </p>
-            {warningsCount < 3 ? (
-              <button
-                onClick={() => {
-                  setShowWarningModal(false);
-                  isWarningModalOpenRef.current = false;
-                  if (exam?.enableAntiCheating && !document.fullscreenElement) {
-                    enterFullscreen();
-                  }
-                }}
-                className="w-full py-3.5 bg-rose-600 text-white rounded-xl font-bold shadow-lg shadow-rose-500/25 hover:bg-rose-700 transition-all active:scale-95"
-              >
-                Return to Fullscreen & Resume Exam
-              </button>
+            {remainingAttempts > 0 ? (
+              <>
+                <div className="mb-5 bg-red-50 text-red-700 border border-red-200 rounded-lg px-3 py-2 text-sm font-semibold">
+                  {remainingAttempts === 1
+                    ? "1 attempt remaining before automatic submission"
+                    : `${remainingAttempts} attempts remaining before automatic submission`}
+                </div>
+                <button
+                  onClick={() => {
+                    setShowWarningModal(false);
+                    isWarningModalOpenRef.current = false;
+                    if (exam?.enableAntiCheating && !document.fullscreenElement) {
+                      enterFullscreen();
+                    }
+                  }}
+                  className="w-full py-3.5 bg-rose-600 text-white rounded-xl font-bold shadow-lg shadow-rose-500/25 hover:bg-rose-700 transition-all active:scale-95"
+                >
+                  Return to Fullscreen & Resume Exam
+                </button>
+              </>
             ) : (
               <div className="p-3 bg-zinc-100 text-zinc-500 font-bold text-xs rounded-xl">
                 Submitting exam...
