@@ -6,11 +6,19 @@ import { useSearchParams, useRouter } from "next/navigation";
 import axios from "axios";
 import { API_URL } from "@/lib/api";
 
+function getApiErrorMessage(error: unknown, fallback: string): string {
+  if (axios.isAxiosError<{ message?: string }>(error)) {
+    return error.response?.data?.message || fallback;
+  }
+  return fallback;
+}
+
 function AuthForm() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const [isSignUp, setIsSignUp] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => searchParams.get("error"));
+  const [comingSoonItem, setComingSoonItem] = useState<"Terms of Service" | "Privacy Policy" | null>(null);
 
   // Form inputs
   const [name, setName] = useState("");
@@ -21,13 +29,29 @@ function AuthForm() {
 
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   useEffect(() => {
-    const errorParam = searchParams.get("error");
-    if (errorParam) {
-      setError(errorParam);
-    }
-  }, [searchParams]);
+    let active = true;
+
+    const redirectAuthenticatedUser = async () => {
+      try {
+        const res = await axios.get(`${API_URL}/api/auth/me`, { withCredentials: true });
+        if (active && res.data.success) {
+          router.replace("/dashboard");
+        }
+      } catch (err) {
+        if (!axios.isAxiosError(err) || err.response?.status !== 401) {
+          console.error("Session check failed", err);
+        }
+      }
+    };
+
+    redirectAuthenticatedUser();
+    return () => {
+      active = false;
+    };
+  }, [router]);
 
   const handleGoogleLogin = () => {
     window.location.href = `${API_URL}/api/auth/google`;
@@ -73,8 +97,8 @@ function AuthForm() {
           }
           router.push("/dashboard");
         }
-      } catch (err: any) {
-        setError(err.response?.data?.message || "An error occurred during registration");
+      } catch (err) {
+        setError(getApiErrorMessage(err, "An error occurred during registration"));
       } finally {
         setLoading(false);
       }
@@ -91,8 +115,8 @@ function AuthForm() {
           }
           router.push("/dashboard");
         }
-      } catch (err: any) {
-        setError(err.response?.data?.message || "An error occurred during login");
+      } catch (err) {
+        setError(getApiErrorMessage(err, "An error occurred during login"));
       } finally {
         setLoading(false);
       }
@@ -102,6 +126,10 @@ function AuthForm() {
   const toggleAuthMode = () => {
     setIsSignUp(prev => !prev);
     setError(null);
+    setPassword("");
+    setConfirmPassword("");
+    setShowPassword(false);
+    setShowConfirmPassword(false);
   };
 
   return (
@@ -111,8 +139,8 @@ function AuthForm() {
           src="/spruceLogo.png"
           alt="Spruce Logo"
           width={180}
-          height={80}
-          className="mb-2 h-auto"
+          height={79}
+          className="mb-2 h-auto w-auto"
           priority
         />
         <h1 className="text-3xl font-bold tracking-tight text-zinc-900">
@@ -132,59 +160,72 @@ function AuthForm() {
       <form onSubmit={handleLocalSubmit} className="space-y-4">
         {isSignUp && (
           <div>
-            <label className="block text-sm font-medium text-zinc-700 mb-1">Full Name</label>
+            <label htmlFor="full-name" className="block text-sm font-medium text-zinc-700 mb-1">Full Name</label>
             <input
+              id="full-name"
+              name="name"
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="w-full px-4 py-3 rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-900 focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all outline-none"
               placeholder="John Doe"
+              autoComplete="name"
               required
             />
           </div>
         )}
 
         <div>
-          <label className="block text-sm font-medium text-zinc-700 mb-1">Email</label>
+          <label htmlFor="email" className="block text-sm font-medium text-zinc-700 mb-1">Email</label>
           <input
+            id="email"
+            name="email"
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             className="w-full px-4 py-3 rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-900 focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all outline-none"
             placeholder="example@gmail.com"
+            autoComplete="email"
             required
           />
         </div>
 
         {isSignUp && (
           <div>
-            <label className="block text-sm font-medium text-zinc-700 mb-1">Contact Number (Optional)</label>
+            <label htmlFor="contact" className="block text-sm font-medium text-zinc-700 mb-1">Contact Number (Optional)</label>
             <input
+              id="contact"
+              name="contact"
               type="tel"
               value={contact}
               onChange={(e) => setContact(e.target.value)}
               className="w-full px-4 py-3 rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-900 focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all outline-none"
               placeholder="9876543210"
+              autoComplete="tel"
             />
           </div>
         )}
 
         <div>
-          <label className="block text-sm font-medium text-zinc-700 mb-1">
+          <label htmlFor="password" className="block text-sm font-medium text-zinc-700 mb-1">
             Password
           </label>
           <div className="relative">
             <input
+              id="password"
+              name="password"
               type={showPassword ? "text" : "password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="w-full px-4 py-3 rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-900 focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all outline-none pr-16"
               placeholder="••••••••"
+              autoComplete={isSignUp ? "new-password" : "current-password"}
               required
             />
             <button
               type="button"
               onClick={() => setShowPassword(!showPassword)}
+              aria-label={showPassword ? "Hide password" : "Show password"}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-blue-600 hover:text-blue-700"
             >
               {showPassword ? "Hide" : "Show"}
@@ -194,17 +235,30 @@ function AuthForm() {
 
         {isSignUp && (
           <div>
-            <label className="block text-sm font-medium text-zinc-700 mb-1">
+            <label htmlFor="confirm-password" className="block text-sm font-medium text-zinc-700 mb-1">
               Confirm Password
             </label>
-            <input
-              type={showPassword ? "text" : "password"}
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              className="w-full px-4 py-3 rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-900 focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all outline-none"
-              placeholder="••••••••"
-              required
-            />
+            <div className="relative">
+              <input
+                id="confirm-password"
+                name="confirmPassword"
+                type={showConfirmPassword ? "text" : "password"}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                className="w-full px-4 py-3 rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-900 focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all outline-none pr-16"
+                placeholder="••••••••"
+                autoComplete="new-password"
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-blue-600 hover:text-blue-700"
+              >
+                {showConfirmPassword ? "Hide" : "Show"}
+              </button>
+            </div>
           </div>
         )}
 
@@ -231,7 +285,7 @@ function AuthForm() {
         >
           <svg className="w-5 h-5" viewBox="0 0 24 24">
             <path
-              fill="currentColor"
+              fill="#4285F4"
               d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
             />
             <path
@@ -265,18 +319,70 @@ function AuthForm() {
       </div>
 
       <div className="pt-4 border-t border-zinc-100">
-        <p className="text-center text-xs text-zinc-400">
-          By continuing, you agree to our <br />
-          <span className="font-medium hover:text-zinc-600 cursor-pointer">Terms of Service</span> and <span className="font-medium hover:text-zinc-600 cursor-pointer">Privacy Policy</span>
-        </p>
+        <div className="text-center text-xs text-zinc-400">
+          <p>By continuing, you agree to our</p>
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-2">
+            <button
+              type="button"
+              onClick={() => setComingSoonItem("Terms of Service")}
+              className="font-medium text-zinc-500 hover:text-blue-600 focus-visible:outline-none focus-visible:underline"
+            >
+              Terms of Service
+            </button>
+            <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-bold uppercase text-zinc-500">
+              Coming Soon
+            </span>
+            <span>and</span>
+            <button
+              type="button"
+              onClick={() => setComingSoonItem("Privacy Policy")}
+              className="font-medium text-zinc-500 hover:text-blue-600 focus-visible:outline-none focus-visible:underline"
+            >
+              Privacy Policy
+            </button>
+            <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-bold uppercase text-zinc-500">
+              Coming Soon
+            </span>
+          </div>
+        </div>
       </div>
+
+      {comingSoonItem && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+          onClick={() => setComingSoonItem(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="coming-soon-title"
+            aria-describedby="coming-soon-description"
+            className="w-full max-w-sm rounded-2xl bg-white p-6 text-center shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h2 id="coming-soon-title" className="text-xl font-bold text-zinc-900">
+              {comingSoonItem}
+            </h2>
+            <p id="coming-soon-description" className="mt-2 text-sm text-zinc-500">
+              This page is coming soon.
+            </p>
+            <button
+              type="button"
+              onClick={() => setComingSoonItem(null)}
+              className="mt-5 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-blue-700"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 export default function Home() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4 font-sans">
+    <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 p-4 pb-8 font-sans">
       <Suspense fallback={
         <div className="w-full max-w-md bg-white shadow-2xl rounded-3xl p-10 flex flex-col items-center justify-center space-y-4">
           <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-blue-600"></div>
@@ -285,6 +391,9 @@ export default function Home() {
       }>
         <AuthForm />
       </Suspense>
+      <footer className="mt-6 text-center text-xs text-zinc-400">
+        © 2026 Spruce Academia. All rights reserved.
+      </footer>
     </div>
   );
 }

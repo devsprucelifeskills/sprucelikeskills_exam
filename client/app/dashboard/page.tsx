@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import axios from "axios";
 import { API_URL } from "@/lib/api";
 import Navbar from "@/components/Navbar";
@@ -14,16 +15,33 @@ interface User {
   role: string;
 }
 
+interface DashboardData {
+  message?: string;
+  stats?: {
+    students?: number;
+    exams?: number;
+    activeExams?: number;
+  };
+  upcomingExams?: {
+    id: string;
+    name: string;
+    date: string;
+  }[];
+}
+
 export default function Dashboard() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  const [dashboardData, setDashboardData] = useState<any>(null);
+  const [dashboardData, setDashboardData] = useState<DashboardData | null>(null);
 
   useEffect(() => {
     const fetchUserAndData = async () => {
       try {
-        const userRes = await axios.get(`${API_URL}/api/auth/me`, { withCredentials: true });
+        const userRes = await axios.get<{ success: boolean; user: User }>(
+          `${API_URL}/api/auth/me`,
+          { withCredentials: true }
+        );
         if (userRes.data.success) {
           const userData = userRes.data.user;
           
@@ -34,7 +52,10 @@ export default function Dashboard() {
           }
 
           setUser(userData);
-          const dataRes = await axios.get(`${API_URL}/api/user/dashboard-data`, { withCredentials: true });
+          const dataRes = await axios.get<{ success: boolean; data: DashboardData }>(
+            `${API_URL}/api/user/dashboard-data`,
+            { withCredentials: true }
+          );
           if (dataRes.data.success) {
             setDashboardData(dataRes.data.data);
           }
@@ -42,8 +63,13 @@ export default function Dashboard() {
           router.push("/");
         }
       } catch (err) {
+        if (axios.isAxiosError(err) && err.response?.status === 401) {
+          setUser(null);
+          router.replace("/");
+          return;
+        }
         console.error("Dashboard error", err);
-        router.push("/");
+        router.replace("/");
       } finally {
         setLoading(false);
       }
@@ -121,9 +147,9 @@ export default function Dashboard() {
           {isAdminOrTrainer ? (
             <div className="space-y-12">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-                <StatsCard title="Total Students" value={dashboardData?.stats?.students || 120} icon={icons.users} color="blue" delay="0" />
-                <StatsCard title="Total Exams" value={dashboardData?.stats?.exams || 5} icon={icons.exams} color="purple" delay="100" />
-                <StatsCard title="Active Exams" value={dashboardData?.stats?.activeExams || 2} icon={icons.active} color="emerald" delay="200" />
+                <StatsCard title="Total Students" value={dashboardData?.stats?.students ?? 0} icon={icons.users} color="blue" delay="0" />
+                <StatsCard title="Total Exams" value={dashboardData?.stats?.exams ?? 0} icon={icons.exams} color="purple" delay="100" href="/dashboard/manage-exams" />
+                <StatsCard title="Active Exams" value={dashboardData?.stats?.activeExams ?? 0} icon={icons.active} color="emerald" delay="200" href="/dashboard/manage-exams" />
               </div>
 
               <div className="animate-in fade-in slide-in-from-bottom-4 duration-700 delay-300">
@@ -161,8 +187,8 @@ export default function Dashboard() {
             <div className="bg-white rounded-[32px] p-10 shadow-xl shadow-zinc-200/50 border border-zinc-100 animate-in zoom-in-95 duration-700">
               <h2 className="text-2xl font-black mb-8 text-zinc-900">Upcoming Exams</h2>
               <div className="space-y-6">
-                {dashboardData?.upcomingExams?.length > 0 ? (
-                  dashboardData.upcomingExams.map((exam: any) => (
+                {dashboardData?.upcomingExams && dashboardData.upcomingExams.length > 0 ? (
+                  dashboardData.upcomingExams.map((exam) => (
                     <div key={exam.id} className="group flex items-center justify-between p-8 bg-zinc-50 rounded-3xl border border-zinc-100 hover:bg-white hover:shadow-xl hover:shadow-zinc-200/50 transition-all duration-300">
                       <div className="flex items-center gap-6">
                         <div className="w-16 h-16 bg-white rounded-2xl flex items-center justify-center text-2xl shadow-sm group-hover:scale-110 transition-transform">
@@ -193,16 +219,25 @@ export default function Dashboard() {
   );
 }
 
-function StatsCard({ title, value, icon, color, delay }: any) {
-  const colors: any = {
+interface StatsCardProps {
+  title: string;
+  value: number;
+  icon: React.ReactNode;
+  color: "blue" | "purple" | "emerald";
+  delay: string;
+  href?: string;
+}
+
+function StatsCard({ title, value, icon, color, delay, href }: StatsCardProps) {
+  const colors: Record<StatsCardProps["color"], string> = {
     blue: "bg-blue-50 text-blue-600 border-blue-100 shadow-blue-200/20",
     purple: "bg-purple-50 text-purple-600 border-purple-100 shadow-purple-200/20",
     emerald: "bg-emerald-50 text-emerald-600 border-emerald-100 shadow-emerald-200/20",
   };
 
-  return (
+  const card = (
     <div 
-      className={`bg-white rounded-[24px] md:rounded-[32px] p-6 md:p-8 shadow-xl shadow-zinc-200/40 border border-zinc-100 hover:scale-[1.02] transition-all duration-300 animate-in fade-in slide-in-from-bottom-4`}
+      className="bg-white rounded-[24px] md:rounded-[32px] p-6 md:p-8 shadow-xl shadow-zinc-200/40 border border-zinc-100 hover:scale-[1.02] transition-all duration-300 animate-in fade-in slide-in-from-bottom-4"
       style={{ animationDelay: `${delay}ms`, animationFillMode: 'both' }}
     >
       <div className={`w-12 h-12 md:w-14 md:h-14 rounded-xl md:rounded-2xl flex items-center justify-center mb-4 md:mb-6 border ${colors[color]}`}>
@@ -212,9 +247,29 @@ function StatsCard({ title, value, icon, color, delay }: any) {
       <p className="text-3xl md:text-5xl font-black text-zinc-900 tracking-tighter">{value}</p>
     </div>
   );
+
+  return href ? (
+    <Link
+      href={href}
+      aria-label={`View ${title}`}
+      className="block rounded-[24px] md:rounded-[32px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+    >
+      {card}
+    </Link>
+  ) : card;
 }
 
-function ActionCard({ title, description, buttonText, icon, primary, disabled, onClick }: any) {
+interface ActionCardProps {
+  title: string;
+  description: string;
+  buttonText: string;
+  icon: React.ReactNode;
+  primary?: boolean;
+  disabled?: boolean;
+  onClick?: () => void;
+}
+
+function ActionCard({ title, description, buttonText, icon, primary, disabled, onClick }: ActionCardProps) {
   return (
     <div className={`group bg-white rounded-[24px] md:rounded-[32px] p-6 md:p-8 shadow-xl shadow-zinc-200/40 border ${disabled ? 'border-dashed border-zinc-200 opacity-60' : 'border-zinc-100 hover:shadow-2xl hover:shadow-zinc-300/50 transition-all duration-500'} flex flex-col h-full relative overflow-hidden`}>
       {!disabled && (
