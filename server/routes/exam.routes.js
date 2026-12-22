@@ -2,6 +2,7 @@ import express from "express";
 import { Course, Batch, Event } from "../model/authDbModels.js";
 import Exam from "../model/exam.model.js";
 import ExamResult from "../model/examResult.model.js";
+import ExamReconduct from "../model/examReconduct.model.js";
 import User from "../model/user.model.js";
 import isAuthenticated from "../middleware/isAuthenticated.js";
 import mongoose from "mongoose";
@@ -606,6 +607,19 @@ router.post("/admin/reconduct/:examId/:studentId", isAuthenticated, isManager, a
         if (!deleted) {
             return res.status(404).json({ success: false, message: "No result found for this student and exam" });
         }
+
+        await ExamReconduct.findOneAndUpdate(
+            { examId, studentId },
+            {
+                $set: {
+                    reconductedAt: new Date(),
+                    startedAt: null,
+                    expiresAt: null
+                }
+            },
+            { upsert: true, new: true }
+        );
+
         res.json({ success: true, message: "Exam result deleted. Student can now retake the exam." });
     } catch (err) {
         console.error("Error reconducting exam:", err);
@@ -981,6 +995,48 @@ router.get("/course/:courseId/mock-exams", async (req, res) => {
     }
 });
 
+// 9c. Start Reconduct Exam Session (per-student server-backed timer)
+router.post("/:id/start", isAuthenticated, async (req, res) => {
+    try {
+        const { id } = req.params;
+        if (!isValidObjectId(id)) {
+            return res.status(400).json({ success: false, message: "Invalid Exam ID" });
+        }
+
+        const exam = await Exam.findById(id).lean();
+        if (!exam || !exam.isActive) {
+            return res.status(404).json({ success: false, message: "Exam not found" });
+        }
+
+        const reconduct = await ExamReconduct.findOne({
+            examId: id,
+            studentId: req.user.id
+        });
+
+        if (!reconduct) {
+            return res.status(404).json({ success: false, message: "No reconduct session found for this student and exam" });
+        }
+
+        if (!reconduct.startedAt) {
+            const startedAt = new Date();
+            const expiresAt = new Date(startedAt.getTime() + (exam.duration || 60) * 60000);
+            reconduct.startedAt = startedAt;
+            reconduct.expiresAt = expiresAt;
+            await reconduct.save();
+        }
+
+        res.json({
+            success: true,
+            startedAt: reconduct.startedAt,
+            endTime: reconduct.expiresAt,
+            serverTime: new Date()
+        });
+    } catch (err) {
+        console.error("Error starting reconduct exam:", err);
+        res.status(500).json({ success: false, message: "Failed to start reconduct exam" });
+    }
+});
+
 // 10. Submit Exam
 router.post("/:id/submit", isAuthenticated, async (req, res) => {
     try {
@@ -1029,6 +1085,7 @@ router.post("/:id/submit", isAuthenticated, async (req, res) => {
                 startedAt: startedAt ? new Date(startedAt) : null,
                 answers: processedAnswers
             });
+            await ExamReconduct.findOneAndDelete({ examId: exam._id, studentId: req.user.id });
         } catch (createErr) {
             if (createErr.code === 11000) {
                 return res.status(400).json({ success: false, message: "You have already submitted this exam" });
@@ -1107,6 +1164,10 @@ router.get("/:id", isAuthenticated, async (req, res) => {
             return res.status(400).json({ success: false, message: "You have already attempted this exam" });
         }
 
+        const reconduct = !isAdminOrTrainer
+            ? await ExamReconduct.findOne({ examId: exam._id, studentId: req.user.id }).lean()
+            : null;
+
         if (isAdminOrTrainer) {
             const adminQuestions = (exam.questions || []).map((q, idx) => ({
                 id: q.id !== undefined && q.id !== null ? q.id : idx,
@@ -1150,7 +1211,14 @@ router.get("/:id", isAuthenticated, async (req, res) => {
                 description: exam.description,
                 duration: exam.duration,
                 startTime: exam.startTime,
-                endTime: isMockExam ? new Date(Date.now() + 100 * 365 * 24 * 60 * 60 * 1000) : exam.endTime,
+                endTime: reconduct
+                    ? (reconduct.expiresAt || null)
+                    : (isMockExam ? new Date(Date.now() + 100 * 365 * 24 * 60 * 60 * 1000) : exam.endTime),
+                ...(reconduct ? {
+                    isReconduct: true,
+                    reconductId: String(new Date(reconduct.reconductedAt).getTime()),
+                    reconductStartedAt: reconduct.startedAt || null
+                } : {}),
                 enableAntiCheating: exam.enableAntiCheating,
                 isMockExam: isMockExam,
                 is_mock: isMockExam,

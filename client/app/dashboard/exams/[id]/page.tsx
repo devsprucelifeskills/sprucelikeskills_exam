@@ -102,56 +102,85 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
           setExam({ ...rawExam, questions: normalizedQuestions });
 
           // --- HYDRATION: Load saved progress from LocalStorage ---
-          const savedAnswers = localStorage.getItem(`exam_progress_${id}`);
-          const savedReview = localStorage.getItem(`exam_review_${id}`);
-          const savedStartedAt = localStorage.getItem(`exam_startedAt_${id}`);
+          const storedReconductId = localStorage.getItem(`exam_reconductId_${id}`);
+          const isNewReconduct =
+            !!rawExam?.isReconduct &&
+            !!rawExam?.reconductId &&
+            storedReconductId !== String(rawExam.reconductId);
 
-          if (savedStartedAt) {
-            setExamStartedAt(savedStartedAt);
+          if (isNewReconduct) {
+            localStorage.removeItem(`exam_progress_${id}`);
+            localStorage.removeItem(`exam_review_${id}`);
+            localStorage.removeItem(`exam_startedAt_${id}`);
+            localStorage.setItem(`exam_reconductId_${id}`, String(rawExam.reconductId));
+            setAnswers([]);
+            setReviewIndices([]);
+            setExamStartedAt(null);
           }
-          if (savedAnswers) {
-            try {
-              const parsed = JSON.parse(savedAnswers);
-              if (Array.isArray(parsed)) {
-                // Filter out corrupted answers where questionIndex was null or undefined
-                const cleanAnswers = parsed.filter(
-                  (a: any) => a && a.questionIndex !== undefined && a.questionIndex !== null
-                );
-                setAnswers(cleanAnswers);
-                if (cleanAnswers.length !== parsed.length) {
-                  localStorage.setItem(`exam_progress_${id}`, JSON.stringify(cleanAnswers));
+
+          if (!isNewReconduct) {
+            const savedAnswers = localStorage.getItem(`exam_progress_${id}`);
+            const savedReview = localStorage.getItem(`exam_review_${id}`);
+            const savedStartedAt = localStorage.getItem(`exam_startedAt_${id}`);
+
+            if (rawExam?.isReconduct && rawExam?.reconductStartedAt) {
+              setExamStartedAt(rawExam.reconductStartedAt);
+              localStorage.setItem(`exam_startedAt_${id}`, rawExam.reconductStartedAt);
+            } else if (savedStartedAt) {
+              setExamStartedAt(savedStartedAt);
+            }
+            if (savedAnswers) {
+              try {
+                const parsed = JSON.parse(savedAnswers);
+                if (Array.isArray(parsed)) {
+                  // Filter out corrupted answers where questionIndex was null or undefined
+                  const cleanAnswers = parsed.filter(
+                    (a: any) => a && a.questionIndex !== undefined && a.questionIndex !== null
+                  );
+                  setAnswers(cleanAnswers);
+                  if (cleanAnswers.length !== parsed.length) {
+                    localStorage.setItem(`exam_progress_${id}`, JSON.stringify(cleanAnswers));
+                  }
                 }
+              } catch (e) {
+                console.error("Failed to parse saved answers", e);
               }
-            } catch (e) {
-              console.error("Failed to parse saved answers", e);
             }
-          }
-          if (savedReview) {
-            try {
-              const parsed = JSON.parse(savedReview);
-              if (Array.isArray(parsed)) {
-                const cleanReview = parsed.filter(
-                  (i: any) => i !== undefined && i !== null
-                );
-                setReviewIndices(cleanReview);
+            if (savedReview) {
+              try {
+                const parsed = JSON.parse(savedReview);
+                if (Array.isArray(parsed)) {
+                  const cleanReview = parsed.filter(
+                    (i: any) => i !== undefined && i !== null
+                  );
+                  setReviewIndices(cleanReview);
+                }
+              } catch (e) {
+                console.error("Failed to parse saved review indices", e);
               }
-            } catch (e) {
-              console.error("Failed to parse saved review indices", e);
             }
+          } else if (rawExam?.reconductStartedAt) {
+            setExamStartedAt(rawExam.reconductStartedAt);
+            localStorage.setItem(`exam_startedAt_${id}`, rawExam.reconductStartedAt);
           }
           // ------------------------------------------------------
 
           // Initial phase check (now anchored to server time, not the device clock)
           const isMock = !!(res.data.exam.isMockExam || res.data.exam.is_mock);
+          const isReconduct = !!res.data.exam.isReconduct;
           const startTime = new Date(res.data.exam.startTime).getTime();
-          const endTime = new Date(res.data.exam.endTime).getTime();
+          const hasEndTime = res.data.exam.endTime !== null && res.data.exam.endTime !== undefined;
+          const endTime = hasEndTime ? new Date(res.data.exam.endTime).getTime() : null;
           const currentTime = getServerNow();
 
           if (isMock) {
             setPhase("instructions");
+          } else if (isReconduct && !hasEndTime) {
+            setPhase("instructions");
+            setTimeLeft((res.data.exam.duration || 60) * 60);
           } else if (currentTime < startTime) {
             setPhase("waiting");
-          } else if (currentTime > endTime) {
+          } else if (endTime !== null && currentTime > endTime) {
             setPhase("ended");
           } else {
             setPhase("instructions");
@@ -216,6 +245,13 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
           setTimeLeft((exam.duration || 60) * 60);
         }
       } else {
+        const isReconduct = !!exam.isReconduct;
+        const hasEndTime = exam.endTime !== null && exam.endTime !== undefined;
+        if (isReconduct && !hasEndTime) {
+          setTimeLeft((exam.duration || 60) * 60);
+          return;
+        }
+
         const startTime = new Date(exam.startTime).getTime();
         const endTime = new Date(exam.endTime).getTime();
         const nowTime = currentTime.getTime();
@@ -354,17 +390,51 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
     };
   }, [phase, exam?.enableAntiCheating]);
 
-  const startExamWithFullscreen = () => {
+  const startExamWithFullscreen = async () => {
     if (exam?.enableAntiCheating) {
       enterFullscreen();
     }
-    const existing = localStorage.getItem(`exam_startedAt_${id}`);
-    if (existing) {
-      setExamStartedAt(existing);
+    if (exam?.isReconduct) {
+      try {
+        const token = localStorage.getItem("token");
+        const headers = token ? { Authorization: `Bearer ${token}` } : {};
+        const res = await axios.post(`${API_URL}/api/exam/${id}/start`, {}, { withCredentials: true, headers });
+        applyServerTimeFromResponse(res);
+        if (res.data.success) {
+          if (res.data.endTime) {
+            setExam((prev: any) => prev ? { ...prev, endTime: res.data.endTime, reconductStartedAt: res.data.startedAt } : prev);
+          }
+          if (res.data.startedAt) {
+            localStorage.setItem(`exam_startedAt_${id}`, res.data.startedAt);
+            setExamStartedAt(res.data.startedAt);
+          }
+        }
+      } catch (err: any) {
+        alert(err.response?.data?.message || "Failed to start reconduct exam");
+        return;
+      }
     } else {
-      const now = new Date().toISOString();
-      localStorage.setItem(`exam_startedAt_${id}`, now);
-      setExamStartedAt(now);
+      const isMock = !!(exam?.isMockExam || exam?.is_mock);
+      const existing = localStorage.getItem(`exam_startedAt_${id}`);
+      if (existing) {
+        if (isMock) {
+          const elapsedSeconds = Math.floor((getServerNow() - new Date(existing).getTime()) / 1000);
+          const totalSeconds = (exam?.duration || 60) * 60;
+          if (totalSeconds - elapsedSeconds <= 0) {
+            const freshStart = new Date(getServerNow()).toISOString();
+            localStorage.setItem(`exam_startedAt_${id}`, freshStart);
+            setExamStartedAt(freshStart);
+          } else {
+            setExamStartedAt(existing);
+          }
+        } else {
+          setExamStartedAt(existing);
+        }
+      } else {
+        const now = new Date().toISOString();
+        localStorage.setItem(`exam_startedAt_${id}`, now);
+        setExamStartedAt(now);
+      }
     }
     setPhase("exam");
   };
@@ -384,6 +454,7 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
         localStorage.removeItem(`exam_progress_${id}`);
         localStorage.removeItem(`exam_review_${id}`);
         localStorage.removeItem(`exam_startedAt_${id}`);
+        localStorage.removeItem(`exam_reconductId_${id}`);
         // Exit fullscreen after a successful submission so the browser returns to normal mode.
         if (document.fullscreenElement) {
           document.exitFullscreen().catch(e => console.error(e));
