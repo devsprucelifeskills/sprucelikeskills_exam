@@ -22,7 +22,7 @@ const authorize = (...roles) => {
 router.get("/dashboard-data", isAuthenticated, async (req, res) => {
     try {
         if (req.user.role === "admin" || req.user.role === "trainer") {
-            const studentCount = await User.countDocuments({ role: "student" });
+            const studentCount = await User.countDocuments({ role: "user" });
             const totalExams = await Exam.countDocuments({ createdBy: req.user.id });
             const activeExams = await Exam.countDocuments({ 
                 createdBy: req.user.id,

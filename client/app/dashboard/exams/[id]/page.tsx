@@ -11,6 +11,8 @@ interface Answer {
   selectedOptionIndex: number;
 }
 
+const MAX_VIOLATIONS = 3;
+
 function InstructionItem({ icon, title, desc }: { icon: string; title: string; desc: string }) {
   return (
     <div className="flex gap-4">
@@ -102,56 +104,85 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
           setExam({ ...rawExam, questions: normalizedQuestions });
 
           // --- HYDRATION: Load saved progress from LocalStorage ---
-          const savedAnswers = localStorage.getItem(`exam_progress_${id}`);
-          const savedReview = localStorage.getItem(`exam_review_${id}`);
-          const savedStartedAt = localStorage.getItem(`exam_startedAt_${id}`);
+          const storedReconductId = localStorage.getItem(`exam_reconductId_${id}`);
+          const isNewReconduct =
+            !!rawExam?.isReconduct &&
+            !!rawExam?.reconductId &&
+            storedReconductId !== String(rawExam.reconductId);
 
-          if (savedStartedAt) {
-            setExamStartedAt(savedStartedAt);
+          if (isNewReconduct) {
+            localStorage.removeItem(`exam_progress_${id}`);
+            localStorage.removeItem(`exam_review_${id}`);
+            localStorage.removeItem(`exam_startedAt_${id}`);
+            localStorage.setItem(`exam_reconductId_${id}`, String(rawExam.reconductId));
+            setAnswers([]);
+            setReviewIndices([]);
+            setExamStartedAt(null);
           }
-          if (savedAnswers) {
-            try {
-              const parsed = JSON.parse(savedAnswers);
-              if (Array.isArray(parsed)) {
-                // Filter out corrupted answers where questionIndex was null or undefined
-                const cleanAnswers = parsed.filter(
-                  (a: any) => a && a.questionIndex !== undefined && a.questionIndex !== null
-                );
-                setAnswers(cleanAnswers);
-                if (cleanAnswers.length !== parsed.length) {
-                  localStorage.setItem(`exam_progress_${id}`, JSON.stringify(cleanAnswers));
+
+          if (!isNewReconduct) {
+            const savedAnswers = localStorage.getItem(`exam_progress_${id}`);
+            const savedReview = localStorage.getItem(`exam_review_${id}`);
+            const savedStartedAt = localStorage.getItem(`exam_startedAt_${id}`);
+
+            if (rawExam?.isReconduct && rawExam?.reconductStartedAt) {
+              setExamStartedAt(rawExam.reconductStartedAt);
+              localStorage.setItem(`exam_startedAt_${id}`, rawExam.reconductStartedAt);
+            } else if (savedStartedAt) {
+              setExamStartedAt(savedStartedAt);
+            }
+            if (savedAnswers) {
+              try {
+                const parsed = JSON.parse(savedAnswers);
+                if (Array.isArray(parsed)) {
+                  // Filter out corrupted answers where questionIndex was null or undefined
+                  const cleanAnswers = parsed.filter(
+                    (a: any) => a && a.questionIndex !== undefined && a.questionIndex !== null
+                  );
+                  setAnswers(cleanAnswers);
+                  if (cleanAnswers.length !== parsed.length) {
+                    localStorage.setItem(`exam_progress_${id}`, JSON.stringify(cleanAnswers));
+                  }
                 }
+              } catch (e) {
+                console.error("Failed to parse saved answers", e);
               }
-            } catch (e) {
-              console.error("Failed to parse saved answers", e);
             }
-          }
-          if (savedReview) {
-            try {
-              const parsed = JSON.parse(savedReview);
-              if (Array.isArray(parsed)) {
-                const cleanReview = parsed.filter(
-                  (i: any) => i !== undefined && i !== null
-                );
-                setReviewIndices(cleanReview);
+            if (savedReview) {
+              try {
+                const parsed = JSON.parse(savedReview);
+                if (Array.isArray(parsed)) {
+                  const cleanReview = parsed.filter(
+                    (i: any) => i !== undefined && i !== null
+                  );
+                  setReviewIndices(cleanReview);
+                }
+              } catch (e) {
+                console.error("Failed to parse saved review indices", e);
               }
-            } catch (e) {
-              console.error("Failed to parse saved review indices", e);
             }
+          } else if (rawExam?.reconductStartedAt) {
+            setExamStartedAt(rawExam.reconductStartedAt);
+            localStorage.setItem(`exam_startedAt_${id}`, rawExam.reconductStartedAt);
           }
           // ------------------------------------------------------
 
           // Initial phase check (now anchored to server time, not the device clock)
           const isMock = !!(res.data.exam.isMockExam || res.data.exam.is_mock);
+          const isReconduct = !!res.data.exam.isReconduct;
           const startTime = new Date(res.data.exam.startTime).getTime();
-          const endTime = new Date(res.data.exam.endTime).getTime();
+          const hasEndTime = res.data.exam.endTime !== null && res.data.exam.endTime !== undefined;
+          const endTime = hasEndTime ? new Date(res.data.exam.endTime).getTime() : null;
           const currentTime = getServerNow();
 
           if (isMock) {
             setPhase("instructions");
+          } else if (isReconduct && !hasEndTime) {
+            setPhase("instructions");
+            setTimeLeft((res.data.exam.duration || 60) * 60);
           } else if (currentTime < startTime) {
             setPhase("waiting");
-          } else if (currentTime > endTime) {
+          } else if (endTime !== null && currentTime > endTime) {
             setPhase("ended");
           } else {
             setPhase("instructions");
@@ -216,6 +247,13 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
           setTimeLeft((exam.duration || 60) * 60);
         }
       } else {
+        const isReconduct = !!exam.isReconduct;
+        const hasEndTime = exam.endTime !== null && exam.endTime !== undefined;
+        if (isReconduct && !hasEndTime) {
+          setTimeLeft((exam.duration || 60) * 60);
+          return;
+        }
+
         const startTime = new Date(exam.startTime).getTime();
         const endTime = new Date(exam.endTime).getTime();
         const nowTime = currentTime.getTime();
@@ -287,7 +325,7 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
     warningsCountRef.current = nextCount;
     setWarningsCount(nextCount);
 
-    if (nextCount >= 3) {
+    if (nextCount >= MAX_VIOLATIONS) {
       setWarningMessage(`Repeated anti-cheating violations detected due to ${reason}. Your exam is being automatically submitted.`);
       setShowWarningModal(true);
       isWarningModalOpenRef.current = true;
@@ -354,17 +392,51 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
     };
   }, [phase, exam?.enableAntiCheating]);
 
-  const startExamWithFullscreen = () => {
+  const startExamWithFullscreen = async () => {
     if (exam?.enableAntiCheating) {
       enterFullscreen();
     }
-    const existing = localStorage.getItem(`exam_startedAt_${id}`);
-    if (existing) {
-      setExamStartedAt(existing);
+    if (exam?.isReconduct) {
+      try {
+        const token = localStorage.getItem("token");
+        const headers = token ? { Authorization: `Bearer ${token}` } : {};
+        const res = await axios.post(`${API_URL}/api/exam/${id}/start`, {}, { withCredentials: true, headers });
+        applyServerTimeFromResponse(res);
+        if (res.data.success) {
+          if (res.data.endTime) {
+            setExam((prev: any) => prev ? { ...prev, endTime: res.data.endTime, reconductStartedAt: res.data.startedAt } : prev);
+          }
+          if (res.data.startedAt) {
+            localStorage.setItem(`exam_startedAt_${id}`, res.data.startedAt);
+            setExamStartedAt(res.data.startedAt);
+          }
+        }
+      } catch (err: any) {
+        alert(err.response?.data?.message || "Failed to start reconduct exam");
+        return;
+      }
     } else {
-      const now = new Date().toISOString();
-      localStorage.setItem(`exam_startedAt_${id}`, now);
-      setExamStartedAt(now);
+      const isMock = !!(exam?.isMockExam || exam?.is_mock);
+      const existing = localStorage.getItem(`exam_startedAt_${id}`);
+      if (existing) {
+        if (isMock) {
+          const elapsedSeconds = Math.floor((getServerNow() - new Date(existing).getTime()) / 1000);
+          const totalSeconds = (exam?.duration || 60) * 60;
+          if (totalSeconds - elapsedSeconds <= 0) {
+            const freshStart = new Date(getServerNow()).toISOString();
+            localStorage.setItem(`exam_startedAt_${id}`, freshStart);
+            setExamStartedAt(freshStart);
+          } else {
+            setExamStartedAt(existing);
+          }
+        } else {
+          setExamStartedAt(existing);
+        }
+      } else {
+        const now = new Date().toISOString();
+        localStorage.setItem(`exam_startedAt_${id}`, now);
+        setExamStartedAt(now);
+      }
     }
     setPhase("exam");
   };
@@ -384,6 +456,7 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
         localStorage.removeItem(`exam_progress_${id}`);
         localStorage.removeItem(`exam_review_${id}`);
         localStorage.removeItem(`exam_startedAt_${id}`);
+        localStorage.removeItem(`exam_reconductId_${id}`);
         // Exit fullscreen after a successful submission so the browser returns to normal mode.
         if (document.fullscreenElement) {
           document.exitFullscreen().catch(e => console.error(e));
@@ -448,7 +521,10 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
   if (phase === "instructions") {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 font-sans">
-        <div className="w-full max-w-4xl bg-white rounded-[48px] shadow-2xl shadow-blue-900/5 border border-slate-100 overflow-hidden animate-in fade-in zoom-in-95 duration-700">
+        <div
+          key="instructions-card"
+          className="w-full max-w-4xl bg-white rounded-[48px] shadow-2xl shadow-blue-900/5 border border-slate-100 overflow-hidden instructions-enter"
+        >
           <div className="bg-gradient-to-br from-zinc-900 to-slate-800 p-12 text-white relative overflow-hidden">
             <div className="absolute top-0 right-0 w-64 h-64 bg-blue-500/10 rounded-full blur-3xl -mr-32 -mt-32" />
             <div className="relative z-10">
@@ -538,6 +614,7 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
   const answeredCount = answers.length;
   const reviewCount = reviewIndices.length;
   const isWarning = timeLeft !== null && timeLeft < 300;
+  const remainingAttempts = Math.max(0, MAX_VIOLATIONS - warningsCount);
 
   return (
     <div className={`min-h-screen bg-white font-sans ${exam?.enableAntiCheating && phase === "exam" ? "select-none" : ""}`}>
@@ -552,19 +629,26 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
             <p className="text-zinc-600 mb-6 leading-relaxed font-medium text-sm">
               {warningMessage}
             </p>
-            {warningsCount < 3 ? (
-              <button
-                onClick={() => {
-                  setShowWarningModal(false);
-                  isWarningModalOpenRef.current = false;
-                  if (exam?.enableAntiCheating && !document.fullscreenElement) {
-                    enterFullscreen();
-                  }
-                }}
-                className="w-full py-3.5 bg-rose-600 text-white rounded-xl font-bold shadow-lg shadow-rose-500/25 hover:bg-rose-700 transition-all active:scale-95"
-              >
-                Return to Fullscreen & Resume Exam
-              </button>
+            {remainingAttempts > 0 ? (
+              <>
+                <div className="mb-5 bg-red-50 text-red-700 border border-red-200 rounded-lg px-3 py-2 text-sm font-semibold">
+                  {remainingAttempts === 1
+                    ? "1 attempt remaining before automatic submission"
+                    : `${remainingAttempts} attempts remaining before automatic submission`}
+                </div>
+                <button
+                  onClick={() => {
+                    setShowWarningModal(false);
+                    isWarningModalOpenRef.current = false;
+                    if (exam?.enableAntiCheating && !document.fullscreenElement) {
+                      enterFullscreen();
+                    }
+                  }}
+                  className="w-full py-3.5 bg-rose-600 text-white rounded-xl font-bold shadow-lg shadow-rose-500/25 hover:bg-rose-700 transition-all active:scale-95"
+                >
+                  Return to Fullscreen & Resume Exam
+                </button>
+              </>
             ) : (
               <div className="p-3 bg-zinc-100 text-zinc-500 font-bold text-xs rounded-xl">
                 Submitting exam...

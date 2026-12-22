@@ -7,16 +7,41 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import Sidebar from "@/components/Sidebar";
+import { formatExamDuration } from "@/lib/formatExamDuration";
+
+interface ManagerUser {
+  name: string;
+  email: string;
+  role: string;
+}
+
+interface ManagedExam {
+  _id: string;
+  title: string;
+  is_mock?: boolean;
+  isMockExam?: boolean;
+  isInterviewPrep?: boolean;
+  isActive: boolean;
+  showResult: boolean;
+  startTime: string;
+  duration: number | string | null;
+  questions: unknown[];
+  totalMarks: number;
+  questionsPerStudent?: number;
+}
 
 export default function ManageExams() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
-  const [exams, setExams] = useState<any[]>([]);
-  const [user, setUser] = useState<any>(null);
+  const [exams, setExams] = useState<ManagedExam[]>([]);
+  const [user, setUser] = useState<ManagerUser | null>(null);
   const [filterType, setFilterType] = useState<"all" | "actual" | "mock">("all");
 
   const fetchExams = async () => {
-    const examsRes = await axios.get(`${API_URL}/api/exam/admin/all`, { withCredentials: true });
+    const examsRes = await axios.get<{ success: boolean; exams: ManagedExam[] }>(
+      `${API_URL}/api/exam/admin/all`,
+      { withCredentials: true }
+    );
     if (examsRes.data.success) {
       setExams(examsRes.data.exams);
     }
@@ -25,7 +50,10 @@ export default function ManageExams() {
   useEffect(() => {
     const init = async () => {
       try {
-        const userRes = await axios.get(`${API_URL}/api/auth/me`, { withCredentials: true });
+        const userRes = await axios.get<{ success: boolean; user: ManagerUser }>(
+          `${API_URL}/api/auth/me`,
+          { withCredentials: true }
+        );
         if (userRes.data.success && (userRes.data.user.role === "admin" || userRes.data.user.role === "trainer")) {
           setUser(userRes.data.user);
           await fetchExams();
@@ -43,6 +71,10 @@ export default function ManageExams() {
   }, [router]);
 
   const handleToggleActive = async (examId: string) => {
+    const target = exams.find((e) => e._id === examId);
+    const action = target?.isActive ? "deactivate" : "activate";
+    if (!confirm(`Are you sure you want to ${action} "${target?.title || "this exam"}"?`)) return;
+
     try {
       const res = await axios.patch(`${API_URL}/api/exam/admin/toggle-active/${examId}`, {}, { withCredentials: true });
       if (res.data.success) {
@@ -57,6 +89,12 @@ export default function ManageExams() {
   };
 
   const handleToggleShowResult = async (examId: string) => {
+    const target = exams.find((e) => e._id === examId);
+    const message = target?.showResult
+      ? `Are you sure you want to hide results for "${target?.title || "this exam"}"?`
+      : `Are you sure you want to publish results for "${target?.title || "this exam"}"?`;
+    if (!confirm(message)) return;
+
     try {
       const res = await axios.patch(`${API_URL}/api/exam/admin/toggle-show-result/${examId}`, {}, { withCredentials: true });
       if (res.data.success) {
@@ -108,7 +146,7 @@ export default function ManageExams() {
       <div className="flex flex-1 overflow-hidden">
         <Sidebar role={user.role} />
         
-        <main className="flex-1 overflow-y-auto p-4 md:p-8 max-w-6xl mx-auto w-full pb-20">
+        <main className="min-w-0 flex-1 overflow-y-auto p-4 md:p-8 max-w-6xl mx-auto w-full pb-20">
           <header className="flex flex-col sm:flex-row justify-between sm:items-center gap-4 mb-8 animate-in fade-in slide-in-from-top-4 duration-700">
             <div>
               <h1 className="text-3xl md:text-4xl font-black text-zinc-900 tracking-tight">Manage Exams</h1>
@@ -126,7 +164,7 @@ export default function ManageExams() {
           </header>
 
           {/* Assessment Filter Tabs */}
-          <div className="flex items-center gap-2 mb-8 p-1.5 bg-zinc-100 rounded-2xl w-fit">
+          <div className="flex flex-wrap items-center gap-2 mb-8 p-1.5 bg-zinc-100 rounded-2xl w-full sm:w-fit">
             <button
               onClick={() => setFilterType("all")}
               className={`px-4 py-2 rounded-xl text-xs font-black transition-all ${
@@ -150,7 +188,7 @@ export default function ManageExams() {
                 filterType === "mock" ? "bg-white text-purple-600 shadow-sm" : "text-zinc-500 hover:text-zinc-900"
               }`}
             >
-              <span>🧪 Mock Tests (is_mock)</span>
+              <span>Mock Tests</span>
               <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-purple-50 text-purple-600 font-bold">{mockCount}</span>
             </button>
           </div>
@@ -206,11 +244,11 @@ export default function ManageExams() {
 
                     <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-x-6 gap-y-2 text-[10px] md:text-xs font-bold text-zinc-400">
                       <div className="flex items-center gap-2"><span className="text-base md:text-lg">📅</span> {new Date(exam.startTime).toLocaleDateString()}</div>
-                      <div className="flex items-center gap-2"><span className="text-base md:text-lg">⏱️</span> {exam.duration}m</div>
+                      <div className="flex items-center gap-2"><span className="text-base md:text-lg">⏱️</span> {formatExamDuration(exam.duration)}</div>
                       <div className="flex items-center gap-2"><span className="text-base md:text-lg">❓</span> {exam.questions.length} Qs</div>
                       <div className="flex items-center gap-2"><span className="text-base md:text-lg">🎯</span> {exam.totalMarks} Marks</div>
 
-                      {exam.questionsPerStudent > 0 && (
+                      {typeof exam.questionsPerStudent === "number" && exam.questionsPerStudent > 0 && (
                         <div className="flex items-center gap-1.5 text-purple-600 font-extrabold">
                           <span>🎲</span> {exam.questionsPerStudent} Qs/Student sampled
                         </div>
@@ -218,7 +256,7 @@ export default function ManageExams() {
                     </div>
                   </div>
                   
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     <Link 
                       href={`/dashboard/exams/edit/${exam._id}`}
                       className="flex-1 sm:flex-none px-4 md:px-6 py-3 bg-zinc-50 text-zinc-600 rounded-lg md:rounded-xl text-[10px] md:text-xs font-black hover:bg-zinc-900 hover:text-white transition-all duration-300 text-center"

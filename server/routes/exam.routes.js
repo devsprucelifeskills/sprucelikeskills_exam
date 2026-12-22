@@ -2,6 +2,7 @@ import express from "express";
 import { Course, Batch, Event } from "../model/authDbModels.js";
 import Exam from "../model/exam.model.js";
 import ExamResult from "../model/examResult.model.js";
+import ExamReconduct from "../model/examReconduct.model.js";
 import User from "../model/user.model.js";
 import isAuthenticated from "../middleware/isAuthenticated.js";
 import mongoose from "mongoose";
@@ -153,7 +154,7 @@ router.post("/admin/parse-pdf", isAuthenticated, isManager, upload.single("pdf")
         // We look for patterns like "1. Question?" or "Q1. Question?"
         // Then options like "A) Option" or "a. Option"
         // Then answers like "Answer: A" or "Correct: B"
-        
+
         const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
         const questions = [];
         let currentQuestion = null;
@@ -164,7 +165,7 @@ router.post("/admin/parse-pdf", isAuthenticated, isManager, upload.single("pdf")
 
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
-            
+
             const qMatch = line.match(questionRegex);
             if (qMatch) {
                 if (currentQuestion && currentQuestion.text && currentQuestion.options.length >= 2) {
@@ -299,9 +300,9 @@ router.get("/batches/:courseId", isAuthenticated, isManager, async (req, res) =>
 
 // 3. Create a new Exam
 router.post("/create", isAuthenticated, isManager, async (req, res) => {
-    const { 
-        title, description, duration, courseId, batchIds, 
-        allowedStudents, passingScore, totalMarks, questions, startTime, isPublic, enableAntiCheating, eventId,
+    const {
+        title, description, duration, courseId, batchIds,
+        allowedStudents, passingScore, totalMarks, questions, startTime, endTime, isPublic, enableAntiCheating, eventId,
         isMockExam, is_mock, isInterviewPrep, questionsPerStudent, showResult
     } = req.body;
 
@@ -321,9 +322,11 @@ router.post("/create", isAuthenticated, isManager, async (req, res) => {
         }
 
         const start = startTime ? new Date(startTime) : new Date();
+        const parsedEnd = endTime ? new Date(endTime) : null;
         const end = isMock
             ? new Date(start.getTime() + 100 * 365 * 24 * 60 * 60 * 1000)
-            : new Date(start.getTime() + (duration || 60) * 60000);
+            : (parsedEnd && !Number.isNaN(parsedEnd.getTime()) && parsedEnd > start ? parsedEnd
+                : new Date(start.getTime() + (duration || 60) * 60000));
 
         const newExam = await Exam.create({
             title,
@@ -364,17 +367,19 @@ router.put("/admin/:id", isAuthenticated, isManager, async (req, res) => {
             return res.status(400).json({ success: false, message: "Invalid Exam ID" });
         }
 
-        const { 
-            title, description, duration, courseId, batchIds, 
-            allowedStudents, passingScore, totalMarks, questions, startTime, isPublic, enableAntiCheating, eventId,
+        const {
+            title, description, duration, courseId, batchIds,
+            allowedStudents, passingScore, totalMarks, questions, startTime, endTime, isPublic, enableAntiCheating, eventId,
             isMockExam, is_mock, isInterviewPrep, questionsPerStudent, showResult
         } = req.body;
 
         const isMock = !!(is_mock !== undefined ? is_mock : isMockExam);
         const start = startTime ? new Date(startTime) : new Date();
+        const parsedEnd = endTime ? new Date(endTime) : null;
         const end = isMock
             ? new Date(start.getTime() + 100 * 365 * 24 * 60 * 60 * 1000)
-            : new Date(start.getTime() + (duration || 60) * 60000);
+            : (parsedEnd && !Number.isNaN(parsedEnd.getTime()) && parsedEnd > start ? parsedEnd
+                : new Date(start.getTime() + (duration || 60) * 60000));
 
         const updatedExam = await Exam.findByIdAndUpdate(id, {
             title,
@@ -606,6 +611,19 @@ router.post("/admin/reconduct/:examId/:studentId", isAuthenticated, isManager, a
         if (!deleted) {
             return res.status(404).json({ success: false, message: "No result found for this student and exam" });
         }
+
+        await ExamReconduct.findOneAndUpdate(
+            { examId, studentId },
+            {
+                $set: {
+                    reconductedAt: new Date(),
+                    startedAt: null,
+                    expiresAt: null
+                }
+            },
+            { upsert: true, new: true }
+        );
+
         res.json({ success: true, message: "Exam result deleted. Student can now retake the exam." });
     } catch (err) {
         console.error("Error reconducting exam:", err);
@@ -652,11 +670,11 @@ router.patch("/admin/toggle-show-result/:id", isAuthenticated, isManager, async 
         exam.showResult = !exam.showResult;
         await exam.save();
 
-        res.json({ 
-            success: true, 
-            message: `Results are now ${exam.showResult ? "visible" : "hidden"} to students`, 
+        res.json({
+            success: true,
+            message: `Results are now ${exam.showResult ? "visible" : "hidden"} to students`,
             showResult: exam.showResult,
-            exam 
+            exam
         });
     } catch (err) {
         console.error("Error toggling showResult status:", err);
@@ -702,38 +720,38 @@ router.get("/available", isAuthenticated, async (req, res) => {
         // Fetch actual exams the student is directly allowed to take (enrollment-based, excluding mock tests)
         let enrollmentExams = [];
         if (batchIds.length > 0) {
-            enrollmentExams = await Exam.find({ 
-                allowedStudents: req.user.id, 
-                isActive: true, 
+            enrollmentExams = await Exam.find({
+                allowedStudents: req.user.id,
+                isActive: true,
                 isPublic: { $ne: true },
                 isMockExam: { $ne: true },
                 is_mock: { $ne: true }
             })
-            .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId showResult")
-            .lean();
+                .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId showResult")
+                .lean();
         }
 
         // Fetch all active public actual exams (excluding mock tests)
-        const publicExams = await Exam.find({ 
-            isPublic: true, 
+        const publicExams = await Exam.find({
+            isPublic: true,
             isActive: true,
             isMockExam: { $ne: true },
             is_mock: { $ne: true }
         })
-        .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId showResult")
-        .lean();
+            .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId showResult")
+            .lean();
 
         // Fetch actual exams linked to event if eventId parameter is passed (excluding mock tests)
         let eventExams = [];
         if (eventId && mongoose.Types.ObjectId.isValid(eventId)) {
-            eventExams = await Exam.find({ 
-                eventId, 
+            eventExams = await Exam.find({
+                eventId,
                 isActive: true,
                 isMockExam: { $ne: true },
                 is_mock: { $ne: true }
             })
-            .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId showResult")
-            .lean();
+                .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId showResult")
+                .lean();
         }
 
         // NOTE: Mock exams (is_mock: true or isMockExam: true) are intentionally NOT merged into available exams.
@@ -981,6 +999,48 @@ router.get("/course/:courseId/mock-exams", async (req, res) => {
     }
 });
 
+// 9c. Start Reconduct Exam Session (per-student server-backed timer)
+router.post("/:id/start", isAuthenticated, async (req, res) => {
+    try {
+        const { id } = req.params;
+        if (!isValidObjectId(id)) {
+            return res.status(400).json({ success: false, message: "Invalid Exam ID" });
+        }
+
+        const exam = await Exam.findById(id).lean();
+        if (!exam || !exam.isActive) {
+            return res.status(404).json({ success: false, message: "Exam not found" });
+        }
+
+        const reconduct = await ExamReconduct.findOne({
+            examId: id,
+            studentId: req.user.id
+        });
+
+        if (!reconduct) {
+            return res.status(404).json({ success: false, message: "No reconduct session found for this student and exam" });
+        }
+
+        if (!reconduct.startedAt) {
+            const startedAt = new Date();
+            const expiresAt = new Date(startedAt.getTime() + (exam.duration || 60) * 60000);
+            reconduct.startedAt = startedAt;
+            reconduct.expiresAt = expiresAt;
+            await reconduct.save();
+        }
+
+        res.json({
+            success: true,
+            startedAt: reconduct.startedAt,
+            endTime: reconduct.expiresAt,
+            serverTime: new Date()
+        });
+    } catch (err) {
+        console.error("Error starting reconduct exam:", err);
+        res.status(500).json({ success: false, message: "Failed to start reconduct exam" });
+    }
+});
+
 // 10. Submit Exam
 router.post("/:id/submit", isAuthenticated, async (req, res) => {
     try {
@@ -1029,6 +1089,7 @@ router.post("/:id/submit", isAuthenticated, async (req, res) => {
                 startedAt: startedAt ? new Date(startedAt) : null,
                 answers: processedAnswers
             });
+            await ExamReconduct.findOneAndDelete({ examId: exam._id, studentId: req.user.id });
         } catch (createErr) {
             if (createErr.code === 11000) {
                 return res.status(400).json({ success: false, message: "You have already submitted this exam" });
@@ -1039,16 +1100,16 @@ router.post("/:id/submit", isAuthenticated, async (req, res) => {
         const isMock = !!(exam.isMockExam || exam.is_mock);
         const canViewResult = !!exam.showResult || isMock;
 
-        res.json({ 
-            success: true, 
-            message: "Exam submitted successfully", 
-            result: { 
-                score: canViewResult ? score : null, 
-                isPassed: canViewResult ? isPassed : null, 
+        res.json({
+            success: true,
+            message: "Exam submitted successfully",
+            result: {
+                score: canViewResult ? score : null,
+                isPassed: canViewResult ? isPassed : null,
                 totalMarks: exam.totalMarks,
                 showResult: canViewResult,
                 examId: exam._id
-            } 
+            }
         });
     } catch (err) {
         console.error("Error submitting exam:", err);
@@ -1107,6 +1168,10 @@ router.get("/:id", isAuthenticated, async (req, res) => {
             return res.status(400).json({ success: false, message: "You have already attempted this exam" });
         }
 
+        const reconduct = !isAdminOrTrainer
+            ? await ExamReconduct.findOne({ examId: exam._id, studentId: req.user.id }).lean()
+            : null;
+
         if (isAdminOrTrainer) {
             const adminQuestions = (exam.questions || []).map((q, idx) => ({
                 id: q.id !== undefined && q.id !== null ? q.id : idx,
@@ -1150,7 +1215,14 @@ router.get("/:id", isAuthenticated, async (req, res) => {
                 description: exam.description,
                 duration: exam.duration,
                 startTime: exam.startTime,
-                endTime: isMockExam ? new Date(Date.now() + 100 * 365 * 24 * 60 * 60 * 1000) : exam.endTime,
+                endTime: reconduct
+                    ? (reconduct.expiresAt || null)
+                    : (isMockExam ? new Date(Date.now() + 100 * 365 * 24 * 60 * 60 * 1000) : exam.endTime),
+                ...(reconduct ? {
+                    isReconduct: true,
+                    reconductId: String(new Date(reconduct.reconductedAt).getTime()),
+                    reconductStartedAt: reconduct.startedAt || null
+                } : {}),
                 enableAntiCheating: exam.enableAntiCheating,
                 isMockExam: isMockExam,
                 is_mock: isMockExam,

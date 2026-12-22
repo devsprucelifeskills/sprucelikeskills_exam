@@ -34,18 +34,13 @@ export default function Sidebar({ role }: SidebarProps) {
     ),
     manage: (
       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6h10M10 12h10M10 18h10" />
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M4 6h.01M4 12h.01M4 18h.01" />
       </svg>
     ),
     results: (
       <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-      </svg>
-    ),
-    users: (
-      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
       </svg>
     ),
     available: (
@@ -71,7 +66,6 @@ export default function Sidebar({ role }: SidebarProps) {
     { label: "Create Exam", href: "/dashboard/create-exam", icon: icons.create },
     { label: "Manage Exams", href: "/dashboard/manage-exams", icon: icons.manage },
     { label: "View Results", href: "/dashboard/results", icon: icons.results },
-    { label: "Users", href: "#", icon: icons.users },
   ];
 
   const studentLinks: SidebarLink[] = [
@@ -92,19 +86,31 @@ export default function Sidebar({ role }: SidebarProps) {
       {/* Backdrop for mobile */}
       {isOpen && (
         <div 
-          className="fixed inset-0 bg-black/20 backdrop-blur-sm z-[55] md:hidden transition-all duration-300"
+          className="fixed inset-0 bg-black/20 backdrop-blur-sm z-40 md:hidden transition-all duration-300"
           onClick={closeSidebar}
         />
       )}
 
       <aside className={`
-        fixed md:sticky top-[73px] left-0 w-64 bg-white border-r border-zinc-100 h-[calc(100vh-73px)] z-[60] 
+        fixed md:sticky top-[73px] md:top-0 left-0 w-64 bg-white border-r border-zinc-100 h-[calc(100vh-73px)] z-[60]
         transition-transform duration-300 transform
         ${isOpen ? "translate-x-0 shadow-2xl md:shadow-none" : "-translate-x-full md:translate-x-0"}
         flex flex-col flex-shrink-0
-      `}>
+      `} id="dashboard-sidebar">
         <div className="p-6 flex-1">
-          <h2 className="text-[10px] font-black text-zinc-400 uppercase tracking-[0.2em] mb-6">Main Menu</h2>
+          <div className="flex items-center justify-between mb-6">
+            <h2 className="text-[10px] font-black text-zinc-400 uppercase tracking-[0.2em]">Main Menu</h2>
+            <button
+              type="button"
+              onClick={closeSidebar}
+              aria-label="Close menu"
+              className="md:hidden p-2 -mr-2 text-zinc-500 hover:bg-zinc-100 rounded-lg"
+            >
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
           <nav className="space-y-1.5">
             {links.map((link) => {
               const isActive = pathname === link.href;
@@ -140,16 +146,18 @@ export default function Sidebar({ role }: SidebarProps) {
         </div>
 
         <div className="p-6 border-t border-zinc-50">
-          <a 
-            href="#" 
-            className="group flex items-center gap-3 px-4 py-3 rounded-2xl text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900 transition-all duration-200"
-            onClick={handleLinkClick}
+          <div
+            aria-disabled="true"
+            className="flex items-center gap-3 px-4 py-3 rounded-2xl text-zinc-400"
           >
-            <span className="group-hover:rotate-45 transition-transform duration-300">
+            <span>
               {icons.settings}
             </span>
             <span className="text-sm">Settings</span>
-          </a>
+            <span className="ml-auto text-[10px] font-bold bg-zinc-100 text-zinc-500 px-2 py-0.5 rounded-full uppercase">
+              Coming Soon
+            </span>
+          </div>
         </div>
       </aside>
     </>
