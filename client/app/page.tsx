@@ -140,7 +140,7 @@ function AuthForm() {
           alt="Spruce Logo"
           width={180}
           height={79}
-          className="mb-2 h-auto"
+          className="mb-2 h-auto w-auto"
           priority
         />
         <h1 className="text-3xl font-bold tracking-tight text-zinc-900">
