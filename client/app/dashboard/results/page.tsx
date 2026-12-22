@@ -43,6 +43,8 @@ export default function AdminResults() {
     init();
   }, [router]);
 
+  const PUBLIC_TESTS_OPTION = "__public__";
+
   const handleCourseChange = async (courseId: string) => {
     setSelectedCourseId(courseId);
     setSelectedBatchId("");
@@ -50,6 +52,21 @@ export default function AdminResults() {
     setExams([]);
     setError(null);
     if (!courseId) return;
+
+    if (courseId === PUBLIC_TESTS_OPTION) {
+      setLoadingExams(true);
+      try {
+        const res = await axios.get(`${API_URL}/api/exam/admin/all`, { withCredentials: true });
+        if (res.data.success) {
+          setExams((res.data.exams || []).filter((e: any) => e.isPublic));
+        }
+      } catch (err: any) {
+        setError(err.response?.data?.message || "Failed to load public tests.");
+      } finally {
+        setLoadingExams(false);
+      }
+      return;
+    }
 
     setLoadingBatches(true);
     try {
@@ -88,6 +105,7 @@ export default function AdminResults() {
   }
 
   const selectedBatch = batches.find(b => b._id === selectedBatchId);
+  const isPublicSelected = selectedCourseId === PUBLIC_TESTS_OPTION;
 
   return (
     <div className="min-h-screen bg-white font-sans flex flex-col">
@@ -120,6 +138,7 @@ export default function AdminResults() {
                     className="w-full appearance-none px-4 py-3 pr-10 rounded-xl border border-zinc-200  bg-zinc-50  text-zinc-900  focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all cursor-pointer"
                   >
                     <option value="">— Select a Course —</option>
+                    <option value={PUBLIC_TESTS_OPTION}>🌐 Public Tests</option>
                     {courses.map(c => (
                       <option key={c._id} value={c._id}>{c.title}</option>
                     ))}
@@ -146,11 +165,13 @@ export default function AdminResults() {
                     id="batch-select"
                     value={selectedBatchId}
                     onChange={e => handleBatchChange(e.target.value)}
-                    disabled={!selectedCourseId || loadingBatches || batches.length === 0}
+                    disabled={!selectedCourseId || isPublicSelected || loadingBatches || batches.length === 0}
                     className="w-full appearance-none px-4 py-3 pr-10 rounded-xl border border-zinc-200  bg-zinc-50  text-zinc-900  focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <option value="">
-                      {!selectedCourseId
+                      {isPublicSelected
+                        ? "— Not required for Public Tests —"
+                        : !selectedCourseId
                         ? "— Select a course first —"
                         : loadingBatches
                         ? "Loading batches..."
@@ -183,7 +204,9 @@ export default function AdminResults() {
                 <span className="text-xs text-zinc-400 0">Filtering by:</span>
                 {selectedCourseId && (
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-900/20 text-blue-700  text-xs font-semibold border border-blue-100 ">
-                    📚 {courses.find(c => c._id === selectedCourseId)?.title}
+                    {isPublicSelected
+                      ? "🌐 Public Tests"
+                      : `📚 ${courses.find(c => c._id === selectedCourseId)?.title}`}
                   </span>
                 )}
                 {selectedBatchId && selectedBatch && (
@@ -209,10 +232,10 @@ export default function AdminResults() {
           )}
 
           {/* Exam Cards */}
-          {selectedBatchId && (
+          {(selectedBatchId || isPublicSelected) && (
             <div>
               <h2 className="text-xs font-bold uppercase tracking-widest text-zinc-400 0 mb-4">
-                Exams
+                {isPublicSelected ? "Public Tests" : "Exams"}
               </h2>
 
               {loadingExams ? (
@@ -223,8 +246,14 @@ export default function AdminResults() {
               ) : exams.length === 0 ? (
                 <div className="bg-white  rounded-2xl border border-zinc-100  p-10 text-center">
                   <div className="text-4xl mb-3">📭</div>
-                  <p className="font-semibold text-zinc-700 ">No exams found for this batch</p>
-                  <p className="text-sm text-zinc-400 0 mt-1">Try selecting a different batch or course.</p>
+                  <p className="font-semibold text-zinc-700 ">
+                    {isPublicSelected ? "No public tests found" : "No exams found for this batch"}
+                  </p>
+                  <p className="text-sm text-zinc-400 0 mt-1">
+                    {isPublicSelected
+                      ? "Create an exam with Public Test enabled to view its results here."
+                      : "Try selecting a different batch or course."}
+                  </p>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
