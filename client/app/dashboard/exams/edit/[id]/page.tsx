@@ -22,12 +22,13 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [user, setUser] = useState<any>(null);
-  
+
   // Exam States
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [duration, setDuration] = useState<number>(60);
   const [startTime, setStartTime] = useState("");
+  const [endTime, setEndTime] = useState("");
   const [passingScore, setPassingScore] = useState<number>(40);
   const [totalMarks, setTotalMarks] = useState<number>(100);
   const [selectedCourse, setSelectedCourse] = useState("");
@@ -40,7 +41,7 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
   const [isInterviewPrep, setIsInterviewPrep] = useState(false);
   const [questionsPerStudent, setQuestionsPerStudent] = useState<number>(0);
   const [showResult, setShowResult] = useState(false);
-  
+
   // Data States
   const [courses, setCourses] = useState<any[]>([]);
   const [batches, setBatches] = useState<any[]>([]);
@@ -71,6 +72,14 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
               const offset = date.getTimezoneOffset() * 60000;
               const localISOTime = (new Date(date.getTime() - offset)).toISOString().slice(0, 16);
               setStartTime(localISOTime);
+            }
+          }
+          if (e.endTime && !(e.is_mock || e.isMockExam)) {
+            const endD = new Date(e.endTime);
+            if (!isNaN(endD.getTime())) {
+              const offset = endD.getTimezoneOffset() * 60000;
+              const localEnd = (new Date(endD.getTime() - offset)).toISOString().slice(0, 16);
+              setEndTime(localEnd);
             }
           }
           setPassingScore(e.passingScore);
@@ -145,13 +154,13 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
   }, [questions]);
 
   const toggleBatch = (batchId: string) => {
-    setSelectedBatches(prev => 
+    setSelectedBatches(prev =>
       prev.includes(batchId) ? prev.filter(id => id !== batchId) : [...prev, batchId]
     );
   };
 
   const toggleStudent = (studentId: string) => {
-    setAllowedStudents(prev => 
+    setAllowedStudents(prev =>
       prev.includes(studentId) ? prev.filter(id => id !== studentId) : [...prev, studentId]
     );
   };
@@ -174,9 +183,9 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
     } else if (field === "image") {
       updated[index].image = value;
     } else if (field === "text") {
-        updated[index].text = value;
+      updated[index].text = value;
     } else if (field === "correctOptionIndex") {
-        updated[index].correctOptionIndex = value;
+      updated[index].correctOptionIndex = value;
     }
     setQuestions(updated);
   };
@@ -221,6 +230,25 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
       return;
     }
 
+    if (!isMock && !endTime) {
+      alert("Please provide an exam end date and time.");
+      setSaving(false);
+      return;
+    }
+
+    const startObj = startTime ? new Date(startTime) : new Date();
+    const endObj = endTime ? new Date(endTime) : null;
+
+    if (!isMock && endObj && endObj <= startObj) {
+      alert("End date & time must be after start date & time.");
+      setSaving(false);
+      return;
+    }
+
+    const computedDuration = endObj && endObj > startObj
+      ? Math.max(1, Math.round((endObj.getTime() - startObj.getTime()) / 60000))
+      : duration;
+
     if (!isMock && !isPublic && (!selectedCourse || selectedBatches.length === 0)) {
       alert("Please fill all basic details, select at least one batch, and provide a start time.");
       setSaving(false);
@@ -231,7 +259,7 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
       const res = await axios.put(`${API_URL}/api/exam/admin/${id}`, {
         title,
         description,
-        duration,
+        duration: computedDuration,
         courseId: selectedCourse || null,
         batchIds: isMock ? [] : selectedBatches,
         allowedStudents: isMock ? [] : allowedStudents,
@@ -239,6 +267,7 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
         totalMarks,
         questions,
         startTime: startTime ? new Date(startTime).toISOString() : new Date().toISOString(),
+        endTime: endObj ? endObj.toISOString() : undefined,
         isPublic: isMock ? true : isPublic,
         isMockExam: isMock,
         is_mock: isMock,
@@ -271,15 +300,15 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
   return (
     <div className="min-h-screen bg-white font-sans flex flex-col">
       <Navbar user={user} />
-      
+
       <div className="flex flex-1 overflow-hidden">
         <Sidebar role={user.role} />
-        
+
         <main className="flex-1 overflow-y-auto p-8 max-w-5xl mx-auto w-full pb-20">
           <header className="mb-10">
             <div className="flex items-center gap-4 mb-4">
-               <button onClick={() => router.back()} className="w-10 h-10 rounded-full bg-white  border border-zinc-200  flex items-center justify-center text-zinc-600  hover:bg-zinc-50 transition-colors">←</button>
-               <h1 className="text-3xl font-extrabold text-zinc-900 ">Edit Exam</h1>
+              <button onClick={() => router.back()} className="w-10 h-10 rounded-full bg-white  border border-zinc-200  flex items-center justify-center text-zinc-600  hover:bg-zinc-50 transition-colors">←</button>
+              <h1 className="text-3xl font-extrabold text-zinc-900 ">Edit Exam</h1>
             </div>
             <p className="text-zinc-500 ">Modify the assessment details and questions below.</p>
           </header>
@@ -299,11 +328,10 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
                   <button
                     type="button"
                     onClick={() => setIsMock(false)}
-                    className={`p-4 rounded-xl border text-left transition-all ${
-                      !isMock
-                        ? "bg-blue-50/80 border-blue-500 ring-2 ring-blue-500/20 text-blue-950 font-bold"
-                        : "bg-white border-zinc-200 text-zinc-700 hover:border-zinc-300"
-                    }`}
+                    className={`p-4 rounded-xl border text-left transition-all ${!isMock
+                      ? "bg-blue-50/80 border-blue-500 ring-2 ring-blue-500/20 text-blue-950 font-bold"
+                      : "bg-white border-zinc-200 text-zinc-700 hover:border-zinc-300"
+                      }`}
                   >
                     <div className="flex items-center gap-2 mb-1">
                       <span className="text-lg">🎯</span>
@@ -321,11 +349,10 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
                       setSelectedBatches([]);
                       setAllowedStudents([]);
                     }}
-                    className={`p-4 rounded-xl border text-left transition-all ${
-                      isMock
-                        ? "bg-purple-50/80 border-purple-500 ring-2 ring-purple-500/20 text-purple-950 font-bold"
-                        : "bg-white border-zinc-200 text-zinc-700 hover:border-zinc-300"
-                    }`}
+                    className={`p-4 rounded-xl border text-left transition-all ${isMock
+                      ? "bg-purple-50/80 border-purple-500 ring-2 ring-purple-500/20 text-purple-950 font-bold"
+                      : "bg-white border-zinc-200 text-zinc-700 hover:border-zinc-300"
+                      }`}
                   >
                     <div className="flex items-center gap-2 mb-1">
                       <span className="text-lg">🧪</span>
@@ -354,7 +381,7 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
                     <label className="block text-sm font-medium text-zinc-700 mb-2">
                       Associate with Course <span className="text-zinc-400 font-normal">(Optional)</span>
                     </label>
-                    <select 
+                    <select
                       value={selectedCourse}
                       onChange={e => setSelectedCourse(e.target.value)}
                       className="w-full px-4 py-3 rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-900 focus:ring-2 focus:ring-purple-500 outline-none"
@@ -414,16 +441,14 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
                     <button
                       type="button"
                       onClick={() => setIsPublic(prev => !prev)}
-                      className={`relative flex-shrink-0 w-12 h-6 rounded-full transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${
-                        isPublic ? 'bg-blue-600' : 'bg-zinc-300'
-                      }`}
+                      className={`relative flex-shrink-0 w-12 h-6 rounded-full transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${isPublic ? 'bg-blue-600' : 'bg-zinc-300'
+                        }`}
                       aria-pressed={isPublic}
                       aria-label="Toggle public test"
                     >
                       <span
-                        className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-300 ${
-                          isPublic ? 'translate-x-6' : 'translate-x-0'
-                        }`}
+                        className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-300 ${isPublic ? 'translate-x-6' : 'translate-x-0'
+                          }`}
                       />
                     </button>
                   </div>
@@ -434,7 +459,7 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
                 <>
                   <div className="mb-8">
                     <label className="block text-sm font-medium text-zinc-700  mb-2">Select Course</label>
-                    <select 
+                    <select
                       value={selectedCourse}
                       onChange={e => setSelectedCourse(e.target.value)}
                       className="w-full px-4 py-3 rounded-xl border border-zinc-200  bg-zinc-50  text-zinc-900  focus:ring-2 focus:ring-blue-500 outline-none"
@@ -451,7 +476,7 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                       {batches.map(batch => (
                         <label key={batch._id} className={`flex items-center gap-3 p-4 rounded-2xl border cursor-pointer transition-all ${selectedBatches.includes(batch._id) ? 'bg-blue-50 border-blue-200 dark:bg-blue-900/20 ' : 'bg-zinc-50 border-zinc-100   opacity-60 hover:opacity-100'}`}>
-                          <input 
+                          <input
                             type="checkbox"
                             checked={selectedBatches.includes(batch._id)}
                             onChange={() => toggleBatch(batch._id)}
@@ -467,7 +492,7 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
                     <div className="animate-in fade-in slide-in-from-top-2 duration-300">
                       <div className="flex justify-between items-center mb-4">
                         <label className="text-sm font-medium text-zinc-700 ">Select Students ({allowedStudents.length}/{allStudents.length})</label>
-                        <button 
+                        <button
                           type="button"
                           onClick={() => setAllowedStudents(allowedStudents.length === allStudents.length ? [] : allStudents.map(s => s._id))}
                           className="text-sm text-blue-600  font-semibold hover:underline"
@@ -478,7 +503,7 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-64 overflow-y-auto p-2 bg-zinc-50  rounded-xl border border-zinc-200 ">
                         {allStudents.map(student => (
                           <label key={student._id} className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer transition-colors ${allowedStudents.includes(student._id) ? 'bg-blue-50 border-blue-200 dark:bg-blue-900/20 ' : 'bg-white border-zinc-200   opacity-60 hover:opacity-100'}`}>
-                            <input 
+                            <input
                               type="checkbox"
                               checked={allowedStudents.includes(student._id)}
                               onChange={() => toggleStudent(student._id)}
@@ -503,8 +528,8 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
               <div className="space-y-6">
                 <div>
                   <label className="block text-sm font-medium text-zinc-700  mb-2">Exam Title</label>
-                  <input 
-                    type="text" 
+                  <input
+                    type="text"
                     value={title || ""}
                     onChange={e => setTitle(e.target.value)}
                     className="w-full px-4 py-3 rounded-xl border border-zinc-200  bg-zinc-50  text-zinc-900  focus:ring-2 focus:ring-blue-500 outline-none"
@@ -514,7 +539,7 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-zinc-700  mb-2">Description (Optional)</label>
-                  <textarea 
+                  <textarea
                     value={description || ""}
                     onChange={e => setDescription(e.target.value)}
                     className="w-full px-4 py-3 rounded-xl border border-zinc-200  bg-zinc-50  text-zinc-900  focus:ring-2 focus:ring-blue-500 outline-none h-24 resize-none"
@@ -536,16 +561,14 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
                   <button
                     type="button"
                     onClick={() => setEnableAntiCheating(prev => !prev)}
-                    className={`relative flex-shrink-0 w-12 h-6 rounded-full transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 ${
-                      enableAntiCheating ? 'bg-amber-600' : 'bg-zinc-300'
-                    }`}
+                    className={`relative flex-shrink-0 w-12 h-6 rounded-full transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 ${enableAntiCheating ? 'bg-amber-600' : 'bg-zinc-300'
+                      }`}
                     aria-pressed={enableAntiCheating}
                     aria-label="Toggle anti-cheating mode"
                   >
                     <span
-                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-300 ${
-                        enableAntiCheating ? 'translate-x-6' : 'translate-x-0'
-                      }`}
+                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-300 ${enableAntiCheating ? 'translate-x-6' : 'translate-x-0'
+                        }`}
                     />
                   </button>
                 </div>
@@ -564,45 +587,57 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
                   <button
                     type="button"
                     onClick={() => setShowResult(prev => !prev)}
-                    className={`relative flex-shrink-0 w-12 h-6 rounded-full transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 ${
-                      showResult ? 'bg-emerald-600' : 'bg-zinc-300'
-                    }`}
+                    className={`relative flex-shrink-0 w-12 h-6 rounded-full transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 ${showResult ? 'bg-emerald-600' : 'bg-zinc-300'
+                      }`}
                     aria-pressed={showResult}
                     aria-label="Toggle show result to students"
                   >
                     <span
-                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-300 ${
-                        showResult ? 'translate-x-6' : 'translate-x-0'
-                      }`}
+                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-300 ${showResult ? 'translate-x-6' : 'translate-x-0'
+                        }`}
                     />
                   </button>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div>
-                    <label className="block text-sm font-medium text-zinc-700  mb-2">Start Date & Time</label>
-                    <input 
-                      type="datetime-local" 
+                    <label className="block text-sm font-medium text-zinc-700  mb-2">
+                      Start Date &amp; Time {!isMock && <span className="text-red-500">*</span>}
+                    </label>
+                    <input
+                      type="datetime-local"
                       value={startTime || ""}
-                      onChange={e => setStartTime(e.target.value)}
+                      onChange={e => {
+                        const val = e.target.value;
+                        setStartTime(val);
+                        if (val) {
+                          const newDate = val.split("T")[0];
+                          setEndTime(prev => {
+                            const prevTime = prev?.split("T")[1];
+                            return prevTime ? `${newDate}T${prevTime}` : val;
+                          });
+                        }
+                      }}
                       className="w-full px-4 py-3 rounded-xl border border-zinc-200  bg-zinc-50  text-zinc-900  focus:ring-2 focus:ring-blue-500 outline-none"
-                      required
+                      required={!isMock}
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-zinc-700  mb-2">Duration (mins)</label>
-                    <input 
-                      type="number" 
-                      value={duration || 0}
-                      onChange={e => setDuration(Number(e.target.value))}
+                    <label className="block text-sm font-medium text-zinc-700  mb-2">
+                      End Date &amp; Time {!isMock && <span className="text-red-500">*</span>}
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={endTime || ""}
+                      min={startTime || undefined}
+                      onChange={e => setEndTime(e.target.value)}
                       className="w-full px-4 py-3 rounded-xl border border-zinc-200  bg-zinc-50  text-zinc-900  focus:ring-2 focus:ring-blue-500 outline-none"
-                      min={1}
-                      required
+                      required={!isMock}
                     />
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-zinc-700  mb-2">Total Marks</label>
-                    <input 
-                      type="number" 
+                    <input
+                      type="number"
                       value={totalMarks || 0}
                       readOnly
                       className="w-full px-4 py-3 rounded-xl border border-zinc-200  bg-zinc-100  text-zinc-500  focus:outline-none cursor-not-allowed font-bold"
@@ -616,8 +651,8 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
                         </span>
                       )}
                     </label>
-                    <input 
-                      type="number" 
+                    <input
+                      type="number"
                       value={passingScore || 0}
                       onChange={e => setPassingScore(Number(e.target.value))}
                       min={0}
@@ -632,8 +667,8 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
             <div className="space-y-6">
               <div className="flex justify-between items-center">
                 <h2 className="text-2xl font-extrabold text-zinc-900 ">3. Questions ({questions.length})</h2>
-                <button 
-                  type="button" 
+                <button
+                  type="button"
                   onClick={addQuestion}
                   className="px-6 py-2.5 bg-zinc-900 dark:bg-zinc-50 text-white dark:text-zinc-900 rounded-xl font-bold hover:scale-105 transition-all text-sm shadow-xl shadow-zinc-200 dark:shadow-none"
                 >
@@ -645,20 +680,20 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
                 <div key={qIndex} className="bg-white  rounded-3xl p-8 shadow-sm border border-zinc-100  group animate-in zoom-in-95 duration-300">
                   <div className="flex justify-between items-start mb-6">
                     <div className="flex items-center gap-4">
-                       <span className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center font-black">{qIndex + 1}</span>
-                       <div className="flex items-center gap-3">
-                          <label className="text-xs font-bold text-zinc-400 uppercase tracking-widest">Marks:</label>
-                          <input 
-                            type="number"
-                            value={q.marks}
-                            onChange={e => handleQuestionChange(qIndex, "marks", Number(e.target.value))}
-                            className="w-16 px-2 py-1 bg-zinc-50  border border-zinc-200  rounded-lg text-sm font-bold text-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                            min={1}
-                          />
-                       </div>
+                      <span className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center font-black">{qIndex + 1}</span>
+                      <div className="flex items-center gap-3">
+                        <label className="text-xs font-bold text-zinc-400 uppercase tracking-widest">Marks:</label>
+                        <input
+                          type="number"
+                          value={q.marks}
+                          onChange={e => handleQuestionChange(qIndex, "marks", Number(e.target.value))}
+                          className="w-16 px-2 py-1 bg-zinc-50  border border-zinc-200  rounded-lg text-sm font-bold text-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                          min={1}
+                        />
+                      </div>
                     </div>
-                    <button 
-                      type="button" 
+                    <button
+                      type="button"
                       onClick={() => removeQuestion(qIndex)}
                       className="text-zinc-300 hover:text-red-500 transition-colors p-2"
                       title="Remove Question"
@@ -668,7 +703,7 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
                   </div>
 
                   <div className="mb-6">
-                    <input 
+                    <input
                       type="text"
                       value={q.text}
                       onChange={e => handleQuestionChange(qIndex, "text", e.target.value)}
@@ -703,17 +738,17 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
                           (q.correctOptionIndex !== undefined && Number(q.correctOptionIndex) === oIndex) ||
                           (q.correctAnswerIndex !== undefined && Number(q.correctAnswerIndex) === oIndex)
                         );
-                        
+
                         return (
                           <div key={oIndex} className={`flex items-center gap-4 p-4 rounded-2xl border transition-all ${isCorrect ? 'bg-emerald-50 border-emerald-200' : 'bg-zinc-50 border-transparent hover:bg-white hover:border-zinc-200'}`}>
-                            <input 
+                            <input
                               type="radio"
                               name={`correct-${qIndex}`}
                               checked={isCorrect}
                               onChange={() => handleQuestionChange(qIndex, "correctOptionIndex", oIndex)}
                               className="w-5 h-5 text-emerald-600 focus:ring-emerald-500 border-zinc-300"
                             />
-                            <input 
+                            <input
                               type="text"
                               value={opt || ""}
                               onChange={e => handleQuestionChange(qIndex, "options", e.target.value, oIndex)}
@@ -735,11 +770,19 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
               ))}
             </div>
 
-            <div className="fixed bottom-8 left-1/2 -translate-x-1/2 w-full max-w-lg px-6 z-50">
-               <button 
-                type="submit" 
+            <div className="sticky bottom-4 z-40 bg-white/95 backdrop-blur border border-zinc-200 rounded-2xl p-4 shadow-xl flex flex-col-reverse sm:flex-row items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => router.push("/dashboard/manage-exams")}
                 disabled={saving}
-                className="w-full py-4 bg-blue-600 text-white rounded-2xl font-black text-lg hover:bg-blue-700 transition-all shadow-2xl shadow-blue-500/40 disabled:opacity-50 flex items-center justify-center gap-3"
+                className="w-full sm:w-auto px-6 py-3.5 rounded-xl border border-zinc-200 bg-white text-zinc-700 font-bold text-sm hover:bg-zinc-50 transition-all disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="w-full sm:w-auto px-8 py-3.5 bg-blue-600 text-white rounded-xl font-black text-sm hover:bg-blue-700 transition-all shadow-lg shadow-blue-500/30 disabled:opacity-50 flex items-center justify-center gap-3"
               >
                 {saving ? (
                   <>

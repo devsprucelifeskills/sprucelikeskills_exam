@@ -52,6 +52,7 @@ export default function CreateExam() {
   const [description, setDescription] = useState("");
   const [duration, setDuration] = useState<number>(60);
   const [startTime, setStartTime] = useState("");
+  const [endTime, setEndTime] = useState("");
   const [passingScore, setPassingScore] = useState<number>(40);
   const [totalMarks, setTotalMarks] = useState<number>(100);
   const [selectedCourse, setSelectedCourse] = useState("");
@@ -59,7 +60,7 @@ export default function CreateExam() {
   const [selectedBatches, setSelectedBatches] = useState<string[]>([]);
   const [allStudents, setAllStudents] = useState<{ _id: string; name: string; email: string }[]>([]);
   const [allowedStudents, setAllowedStudents] = useState<string[]>([]);
-  
+
   const [questions, setQuestions] = useState<Question[]>([
     { text: "", options: ["", "", "", ""], correctOptionIndex: 0, marks: 1, image: "" }
   ]);
@@ -101,7 +102,7 @@ export default function CreateExam() {
         const userRes = await axios.get(`${API_URL}/api/auth/me`, { withCredentials: true });
         if (userRes.data.success && (userRes.data.user.role === "admin" || userRes.data.user.role === "trainer")) {
           setUser(userRes.data.user);
-          
+
           // Fetch courses
           const courseRes = await axios.get(`${API_URL}/api/exam/courses`, { withCredentials: true });
           if (courseRes.data.success) {
@@ -164,7 +165,7 @@ export default function CreateExam() {
 
     const studentsList = Array.from(uniqueStudentsMap.values());
     setAllStudents(studentsList);
-    
+
     // Auto-select all by default when batch selection changes
     setAllowedStudents(studentsList.map(s => s._id));
   }, [selectedBatches, batches]);
@@ -182,16 +183,16 @@ export default function CreateExam() {
   }, [questions]);
 
   const toggleBatch = (batchId: string) => {
-    setSelectedBatches(prev => 
-      prev.includes(batchId) 
+    setSelectedBatches(prev =>
+      prev.includes(batchId)
         ? prev.filter(id => id !== batchId)
         : [...prev, batchId]
     );
   };
 
   const toggleStudent = (studentId: string) => {
-    setAllowedStudents(prev => 
-      prev.includes(studentId) 
+    setAllowedStudents(prev =>
+      prev.includes(studentId)
         ? prev.filter(id => id !== studentId)
         : [...prev, studentId]
     );
@@ -325,6 +326,25 @@ export default function CreateExam() {
       return;
     }
 
+    if (examCategory !== "mock" && !endTime) {
+      alert("Please provide an exam end date and time.");
+      setLoading(false);
+      return;
+    }
+
+    const startObj = startTime ? new Date(startTime) : new Date();
+    const endObj = endTime ? new Date(endTime) : null;
+
+    if (examCategory !== "mock" && endObj && endObj <= startObj) {
+      alert("End date & time must be after start date & time.");
+      setLoading(false);
+      return;
+    }
+
+    const computedDuration = endObj && endObj > startObj
+      ? Math.max(1, Math.round((endObj.getTime() - startObj.getTime()) / 60000))
+      : duration;
+
     const hasEmptyQuestions = questions.some(q => !q.text.trim() || q.options.some(opt => !opt.trim()));
     if (hasEmptyQuestions) {
       alert("Please complete all questions and options.");
@@ -339,7 +359,7 @@ export default function CreateExam() {
       const res = await axios.post(`${API_URL}/api/exam/create`, {
         title,
         description,
-        duration,
+        duration: computedDuration,
         eventId: isEventMode ? selectedEvent : null,
         courseId: isMockMode ? (selectedCourse || null) : (isEventMode || isPublic ? null : selectedCourse),
         batchIds: (!isMockMode && !isEventMode && !isPublic) ? selectedBatches : [],
@@ -348,6 +368,7 @@ export default function CreateExam() {
         totalMarks,
         questions,
         startTime: startTime ? new Date(startTime).toISOString() : new Date().toISOString(),
+        endTime: endObj ? endObj.toISOString() : undefined,
         isPublic: isMockMode ? true : (isEventMode ? false : isPublic),
         isMockExam: isMockMode,
         is_mock: isMockMode,
@@ -374,10 +395,10 @@ export default function CreateExam() {
   return (
     <div className="min-h-screen bg-white font-sans flex flex-col">
       <Navbar user={user} />
-      
+
       <div className="flex flex-1 overflow-hidden">
         <Sidebar role={user.role} />
-        
+
         <main className="flex-1 overflow-y-auto p-8 max-w-4xl mx-auto w-full">
           <header className="mb-8">
             <h1 className="text-3xl font-extrabold text-zinc-900 ">Create New Exam</h1>
@@ -392,13 +413,12 @@ export default function CreateExam() {
                   <h2 className="text-xl font-bold text-zinc-900">1. Assessment Classification &amp; Assignment</h2>
                   <p className="text-xs text-zinc-500 mt-1">Select the exam type to reveal its dedicated configuration options.</p>
                 </div>
-                <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${
-                  examCategory === "actual" 
-                    ? "bg-blue-100 text-blue-700 border border-blue-200" 
-                    : examCategory === "mock" 
-                    ? "bg-purple-100 text-purple-700 border border-purple-200" 
+                <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${examCategory === "actual"
+                  ? "bg-blue-100 text-blue-700 border border-blue-200"
+                  : examCategory === "mock"
+                    ? "bg-purple-100 text-purple-700 border border-purple-200"
                     : "bg-amber-100 text-amber-800 border border-amber-200"
-                }`}>
+                  }`}>
                   {examCategory === "actual" ? "🎯 Actual Exam" : examCategory === "mock" ? "🧪 Mock Exam" : "🎫 Event Exam"}
                 </span>
               </div>
@@ -447,16 +467,14 @@ export default function CreateExam() {
                     <button
                       type="button"
                       onClick={() => setIsPublic(prev => !prev)}
-                      className={`relative flex-shrink-0 w-12 h-6 rounded-full transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${
-                        isPublic ? 'bg-blue-600' : 'bg-zinc-300'
-                      }`}
+                      className={`relative flex-shrink-0 w-12 h-6 rounded-full transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${isPublic ? 'bg-blue-600' : 'bg-zinc-300'
+                        }`}
                       aria-pressed={isPublic}
                       aria-label="Toggle public test"
                     >
                       <span
-                        className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-300 ${
-                          isPublic ? 'translate-x-6' : 'translate-x-0'
-                        }`}
+                        className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-300 ${isPublic ? 'translate-x-6' : 'translate-x-0'
+                          }`}
                       />
                     </button>
                   </div>
@@ -684,8 +702,8 @@ export default function CreateExam() {
               <div className="space-y-6">
                 <div>
                   <label className="block text-sm font-medium text-zinc-700  mb-2">Exam Title</label>
-                  <input 
-                    type="text" 
+                  <input
+                    type="text"
                     value={title || ""}
                     onChange={e => setTitle(e.target.value)}
                     className="w-full px-4 py-3 rounded-xl border border-zinc-200  bg-zinc-50  text-zinc-900  focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
@@ -695,7 +713,7 @@ export default function CreateExam() {
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-zinc-700  mb-2">Description (Optional)</label>
-                  <textarea 
+                  <textarea
                     value={description || ""}
                     onChange={e => setDescription(e.target.value)}
                     className="w-full px-4 py-3 rounded-xl border border-zinc-200  bg-zinc-50  text-zinc-900  focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none h-24 resize-none"
@@ -717,16 +735,14 @@ export default function CreateExam() {
                   <button
                     type="button"
                     onClick={() => setEnableAntiCheating(prev => !prev)}
-                    className={`relative flex-shrink-0 w-12 h-6 rounded-full transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 ${
-                      enableAntiCheating ? 'bg-amber-600' : 'bg-zinc-300'
-                    }`}
+                    className={`relative flex-shrink-0 w-12 h-6 rounded-full transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 ${enableAntiCheating ? 'bg-amber-600' : 'bg-zinc-300'
+                      }`}
                     aria-pressed={enableAntiCheating}
                     aria-label="Toggle anti-cheating mode"
                   >
                     <span
-                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-300 ${
-                        enableAntiCheating ? 'translate-x-6' : 'translate-x-0'
-                      }`}
+                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-300 ${enableAntiCheating ? 'translate-x-6' : 'translate-x-0'
+                        }`}
                     />
                   </button>
                 </div>
@@ -745,20 +761,18 @@ export default function CreateExam() {
                   <button
                     type="button"
                     onClick={() => setShowResult(prev => !prev)}
-                    className={`relative flex-shrink-0 w-12 h-6 rounded-full transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 ${
-                      showResult ? 'bg-emerald-600' : 'bg-zinc-300'
-                    }`}
+                    className={`relative flex-shrink-0 w-12 h-6 rounded-full transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 ${showResult ? 'bg-emerald-600' : 'bg-zinc-300'
+                      }`}
                     aria-pressed={showResult}
                     aria-label="Toggle show result to students"
                   >
                     <span
-                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-300 ${
-                        showResult ? 'translate-x-6' : 'translate-x-0'
-                      }`}
+                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-300 ${showResult ? 'translate-x-6' : 'translate-x-0'
+                        }`}
                     />
                   </button>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div>
                     <label className="block text-sm font-medium text-zinc-700 mb-2">
                       Start Date &amp; Time {examCategory === "mock" ? (
@@ -767,29 +781,41 @@ export default function CreateExam() {
                         <span className="text-red-500">*</span>
                       )}
                     </label>
-                    <input 
-                      type="datetime-local" 
+                    <input
+                      type="datetime-local"
                       value={startTime || ""}
-                      onChange={e => setStartTime(e.target.value)}
+                      onChange={e => {
+                        const val = e.target.value;
+                        setStartTime(val);
+                        if (val) {
+                          const newDate = val.split("T")[0];
+                          setEndTime(prev => {
+                            const prevTime = prev?.split("T")[1];
+                            return prevTime ? `${newDate}T${prevTime}` : val;
+                          });
+                        }
+                      }}
                       className="w-full px-4 py-3 rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-900 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
                       required={examCategory !== "mock"}
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-zinc-700  mb-2">Duration (mins)</label>
-                    <input 
-                      type="number" 
-                      value={duration || 0}
-                      onChange={e => setDuration(Number(e.target.value))}
-                      className="w-full px-4 py-3 rounded-xl border border-zinc-200  bg-zinc-50  text-zinc-900  focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
-                      min={1}
-                      required
+                    <label className="block text-sm font-medium text-zinc-700 mb-2">
+                      End Date &amp; Time {examCategory !== "mock" && <span className="text-red-500">*</span>}
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={endTime || ""}
+                      min={startTime || undefined}
+                      onChange={e => setEndTime(e.target.value)}
+                      className="w-full px-4 py-3 rounded-xl border border-zinc-200 bg-zinc-50 text-zinc-900 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
+                      required={examCategory !== "mock"}
                     />
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-zinc-700  mb-2">Total Marks (Auto)</label>
-                    <input 
-                      type="number" 
+                    <input
+                      type="number"
                       value={totalMarks || 0}
                       readOnly
                       className="w-full px-4 py-3 rounded-xl border border-zinc-200  bg-zinc-100  text-zinc-500  focus:outline-none cursor-not-allowed font-bold"
@@ -804,8 +830,8 @@ export default function CreateExam() {
                         </span>
                       )}
                     </label>
-                    <input 
-                      type="number" 
+                    <input
+                      type="number"
                       value={passingScore || 0}
                       onChange={e => setPassingScore(Number(e.target.value))}
                       min={0}
@@ -840,7 +866,7 @@ export default function CreateExam() {
                       <div className="flex items-center gap-4">
                         <div className="flex items-center gap-2">
                           <label className="text-xs font-bold text-zinc-400 uppercase tracking-wider">Marks:</label>
-                          <input 
+                          <input
                             type="number"
                             min={1}
                             value={q.marks}
@@ -855,8 +881,8 @@ export default function CreateExam() {
                         )}
                       </div>
                     </div>
-                    
-                    <input 
+
+                    <input
                       type="text"
                       value={q.text}
                       onChange={e => handleQuestionChange(qIndex, "text", e.target.value)}
@@ -889,15 +915,15 @@ export default function CreateExam() {
                     <div className="space-y-3">
                       {q.options.map((opt, oIndex) => (
                         <div key={oIndex} className="flex items-center gap-3">
-                          <input 
-                            type="radio" 
+                          <input
+                            type="radio"
                             name={`correct-${qIndex}`}
                             checked={q.correctOptionIndex === oIndex}
                             onChange={() => handleQuestionChange(qIndex, "correctOptionIndex", oIndex)}
                             className="w-5 h-5 text-blue-600 focus:ring-blue-500 border-gray-300"
                             required
                           />
-                          <input 
+                          <input
                             type="text"
                             value={opt}
                             onChange={e => handleQuestionChange(qIndex, "option", e.target.value, oIndex)}
@@ -914,8 +940,8 @@ export default function CreateExam() {
             </div>
 
             <div className="flex justify-end pt-4">
-              <button 
-                type="submit" 
+              <button
+                type="submit"
                 disabled={loading}
                 className="px-8 py-4 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-700 transition-colors shadow-lg shadow-blue-500/30 disabled:opacity-70 flex items-center gap-2"
               >

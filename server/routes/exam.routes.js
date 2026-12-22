@@ -153,7 +153,7 @@ router.post("/admin/parse-pdf", isAuthenticated, isManager, upload.single("pdf")
         // We look for patterns like "1. Question?" or "Q1. Question?"
         // Then options like "A) Option" or "a. Option"
         // Then answers like "Answer: A" or "Correct: B"
-        
+
         const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
         const questions = [];
         let currentQuestion = null;
@@ -164,7 +164,7 @@ router.post("/admin/parse-pdf", isAuthenticated, isManager, upload.single("pdf")
 
         for (let i = 0; i < lines.length; i++) {
             const line = lines[i];
-            
+
             const qMatch = line.match(questionRegex);
             if (qMatch) {
                 if (currentQuestion && currentQuestion.text && currentQuestion.options.length >= 2) {
@@ -299,9 +299,9 @@ router.get("/batches/:courseId", isAuthenticated, isManager, async (req, res) =>
 
 // 3. Create a new Exam
 router.post("/create", isAuthenticated, isManager, async (req, res) => {
-    const { 
-        title, description, duration, courseId, batchIds, 
-        allowedStudents, passingScore, totalMarks, questions, startTime, isPublic, enableAntiCheating, eventId,
+    const {
+        title, description, duration, courseId, batchIds,
+        allowedStudents, passingScore, totalMarks, questions, startTime, endTime, isPublic, enableAntiCheating, eventId,
         isMockExam, is_mock, isInterviewPrep, questionsPerStudent, showResult
     } = req.body;
 
@@ -321,9 +321,11 @@ router.post("/create", isAuthenticated, isManager, async (req, res) => {
         }
 
         const start = startTime ? new Date(startTime) : new Date();
+        const parsedEnd = endTime ? new Date(endTime) : null;
         const end = isMock
             ? new Date(start.getTime() + 100 * 365 * 24 * 60 * 60 * 1000)
-            : new Date(start.getTime() + (duration || 60) * 60000);
+            : (parsedEnd && !Number.isNaN(parsedEnd.getTime()) && parsedEnd > start ? parsedEnd
+                : new Date(start.getTime() + (duration || 60) * 60000));
 
         const newExam = await Exam.create({
             title,
@@ -364,17 +366,19 @@ router.put("/admin/:id", isAuthenticated, isManager, async (req, res) => {
             return res.status(400).json({ success: false, message: "Invalid Exam ID" });
         }
 
-        const { 
-            title, description, duration, courseId, batchIds, 
-            allowedStudents, passingScore, totalMarks, questions, startTime, isPublic, enableAntiCheating, eventId,
+        const {
+            title, description, duration, courseId, batchIds,
+            allowedStudents, passingScore, totalMarks, questions, startTime, endTime, isPublic, enableAntiCheating, eventId,
             isMockExam, is_mock, isInterviewPrep, questionsPerStudent, showResult
         } = req.body;
 
         const isMock = !!(is_mock !== undefined ? is_mock : isMockExam);
         const start = startTime ? new Date(startTime) : new Date();
+        const parsedEnd = endTime ? new Date(endTime) : null;
         const end = isMock
             ? new Date(start.getTime() + 100 * 365 * 24 * 60 * 60 * 1000)
-            : new Date(start.getTime() + (duration || 60) * 60000);
+            : (parsedEnd && !Number.isNaN(parsedEnd.getTime()) && parsedEnd > start ? parsedEnd
+                : new Date(start.getTime() + (duration || 60) * 60000));
 
         const updatedExam = await Exam.findByIdAndUpdate(id, {
             title,
@@ -652,11 +656,11 @@ router.patch("/admin/toggle-show-result/:id", isAuthenticated, isManager, async 
         exam.showResult = !exam.showResult;
         await exam.save();
 
-        res.json({ 
-            success: true, 
-            message: `Results are now ${exam.showResult ? "visible" : "hidden"} to students`, 
+        res.json({
+            success: true,
+            message: `Results are now ${exam.showResult ? "visible" : "hidden"} to students`,
             showResult: exam.showResult,
-            exam 
+            exam
         });
     } catch (err) {
         console.error("Error toggling showResult status:", err);
@@ -702,38 +706,38 @@ router.get("/available", isAuthenticated, async (req, res) => {
         // Fetch actual exams the student is directly allowed to take (enrollment-based, excluding mock tests)
         let enrollmentExams = [];
         if (batchIds.length > 0) {
-            enrollmentExams = await Exam.find({ 
-                allowedStudents: req.user.id, 
-                isActive: true, 
+            enrollmentExams = await Exam.find({
+                allowedStudents: req.user.id,
+                isActive: true,
                 isPublic: { $ne: true },
                 isMockExam: { $ne: true },
                 is_mock: { $ne: true }
             })
-            .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId showResult")
-            .lean();
+                .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId showResult")
+                .lean();
         }
 
         // Fetch all active public actual exams (excluding mock tests)
-        const publicExams = await Exam.find({ 
-            isPublic: true, 
+        const publicExams = await Exam.find({
+            isPublic: true,
             isActive: true,
             isMockExam: { $ne: true },
             is_mock: { $ne: true }
         })
-        .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId showResult")
-        .lean();
+            .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId showResult")
+            .lean();
 
         // Fetch actual exams linked to event if eventId parameter is passed (excluding mock tests)
         let eventExams = [];
         if (eventId && mongoose.Types.ObjectId.isValid(eventId)) {
-            eventExams = await Exam.find({ 
-                eventId, 
+            eventExams = await Exam.find({
+                eventId,
                 isActive: true,
                 isMockExam: { $ne: true },
                 is_mock: { $ne: true }
             })
-            .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId showResult")
-            .lean();
+                .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId showResult")
+                .lean();
         }
 
         // NOTE: Mock exams (is_mock: true or isMockExam: true) are intentionally NOT merged into available exams.
@@ -1039,16 +1043,16 @@ router.post("/:id/submit", isAuthenticated, async (req, res) => {
         const isMock = !!(exam.isMockExam || exam.is_mock);
         const canViewResult = !!exam.showResult || isMock;
 
-        res.json({ 
-            success: true, 
-            message: "Exam submitted successfully", 
-            result: { 
-                score: canViewResult ? score : null, 
-                isPassed: canViewResult ? isPassed : null, 
+        res.json({
+            success: true,
+            message: "Exam submitted successfully",
+            result: {
+                score: canViewResult ? score : null,
+                isPassed: canViewResult ? isPassed : null,
                 totalMarks: exam.totalMarks,
                 showResult: canViewResult,
                 examId: exam._id
-            } 
+            }
         });
     } catch (err) {
         console.error("Error submitting exam:", err);
