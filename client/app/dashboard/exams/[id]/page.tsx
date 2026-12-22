@@ -519,7 +519,10 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
   if (phase === "instructions") {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 font-sans">
-        <div className="w-full max-w-4xl bg-white rounded-[48px] shadow-2xl shadow-blue-900/5 border border-slate-100 overflow-hidden animate-in fade-in zoom-in-95 duration-700">
+        <div
+          key="instructions-card"
+          className="w-full max-w-4xl bg-white rounded-[48px] shadow-2xl shadow-blue-900/5 border border-slate-100 overflow-hidden instructions-enter"
+        >
           <div className="bg-gradient-to-br from-zinc-900 to-slate-800 p-12 text-white relative overflow-hidden">
             <div className="absolute top-0 right-0 w-64 h-64 bg-blue-500/10 rounded-full blur-3xl -mr-32 -mt-32" />
             <div className="relative z-10">
