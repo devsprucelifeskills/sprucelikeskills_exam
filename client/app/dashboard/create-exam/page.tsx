@@ -6,6 +6,7 @@ import { API_URL } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import Navbar from "@/components/Navbar";
 import Sidebar from "@/components/Sidebar";
+import { exportExamToPdf } from "@/lib/exportExamPdf";
 
 interface Course {
   _id: string;
@@ -846,7 +847,17 @@ export default function CreateExam() {
             <div className="bg-white  rounded-3xl p-8 shadow-sm border border-zinc-100 ">
               <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
                 <h2 className="text-xl font-bold text-zinc-900 ">3. Questions</h2>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => exportExamToPdf({ title, description, totalMarks, passingScore, questions })}
+                    className="px-4 py-2 bg-emerald-50 text-emerald-700 font-bold rounded-lg border border-emerald-200 hover:bg-emerald-100 transition-all text-sm flex items-center gap-2"
+                  >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                    Export PDF
+                  </button>
                   <label className={`cursor-pointer px-4 py-2 bg-blue-50 dark:bg-blue-900/20 text-blue-600  font-bold rounded-lg border-2 border-dashed border-blue-200  hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-all text-sm flex items-center gap-2 ${parsing ? 'opacity-50 pointer-events-none' : ''}`}>
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" /></svg>
                     {parsing ? "Parsing..." : "Import from PDF"}

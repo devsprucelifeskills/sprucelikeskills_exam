@@ -6,6 +6,7 @@ import { API_URL } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import Navbar from "@/components/Navbar";
 import Sidebar from "@/components/Sidebar";
+import { exportExamToPdf } from "@/lib/exportExamPdf";
 
 interface Question {
   text: string;
@@ -665,15 +666,27 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
 
             {/* Step 3: Questions */}
             <div className="space-y-6">
-              <div className="flex justify-between items-center">
+              <div className="flex flex-wrap justify-between items-center gap-4">
                 <h2 className="text-2xl font-extrabold text-zinc-900 ">3. Questions ({questions.length})</h2>
-                <button
-                  type="button"
-                  onClick={addQuestion}
-                  className="px-6 py-2.5 bg-zinc-900 dark:bg-zinc-50 text-white dark:text-zinc-900 rounded-xl font-bold hover:scale-105 transition-all text-sm shadow-xl shadow-zinc-200 dark:shadow-none"
-                >
-                  + Add Question
-                </button>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => exportExamToPdf({ title, description, totalMarks, passingScore, questions })}
+                    className="px-5 py-2.5 bg-emerald-50 text-emerald-700 rounded-xl font-bold border border-emerald-200 hover:bg-emerald-100 transition-all text-sm flex items-center gap-2"
+                  >
+                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                    </svg>
+                    Export PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={addQuestion}
+                    className="px-6 py-2.5 bg-zinc-900 dark:bg-zinc-50 text-white dark:text-zinc-900 rounded-xl font-bold hover:scale-105 transition-all text-sm shadow-xl shadow-zinc-200 dark:shadow-none"
+                  >
+                    + Add Question
+                  </button>
+                </div>
               </div>
 
               {questions.map((q, qIndex) => (
