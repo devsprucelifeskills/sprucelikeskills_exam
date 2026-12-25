@@ -79,7 +79,8 @@ router.post("/login", authLimiter, async (req, res) => {
             return res.status(400).json({ success: false, message: "Email and password are required" });
         }
 
-        const user = await User.findOne({ email });
+        const normalizedEmail = String(email).toLowerCase().trim();
+        const user = await User.findOne({ email: normalizedEmail });
         if (!user) {
             return res.status(401).json({ success: false, message: "Invalid email or password" });
         }
@@ -149,7 +150,7 @@ router.post("/logout", (req, res) => {
 // Handles both Event SSO (ticket prefix: sso_) and Mock Exam SSO (ticket prefix: mock_sso_)
 // Event SSO response:    { success, user, eventId, eventTitle }
 // Mock Exam SSO response:{ success, user, mockExamId, isMockExam: true }
-router.post("/sso-login", async (req, res) => {
+router.post("/sso-login", ssoLimiter, async (req, res) => {
     try {
         const { ticket, examId: clientExamId } = req.body;
 
@@ -158,7 +159,15 @@ router.post("/sso-login", async (req, res) => {
         }
 
         const configuredUrl = process.env.MAIN_BACKEND_URL || "http://localhost:5000";
-        const ssoSecret = process.env.EXAM_PLATFORM_SSO_SECRET || "spruce_exam_sso_secret_key_987654321_secure";
+        const ssoSecret = process.env.EXAM_PLATFORM_SSO_SECRET || (
+            process.env.NODE_ENV === "production"
+                ? null
+                : "spruce_exam_sso_secret_key_987654321_secure"
+        );
+        if (!ssoSecret) {
+            console.error("EXAM_PLATFORM_SSO_SECRET is not configured in production.");
+            return res.status(500).json({ success: false, message: "SSO is not configured on the server" });
+        }
 
         const candidateUrls = [
             configuredUrl,

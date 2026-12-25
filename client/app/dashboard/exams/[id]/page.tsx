@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef, use } from "react";
+import { useState, useEffect, useRef, useMemo, use } from "react";
 import axios from "axios";
 import { API_URL } from "@/lib/api";
 import { useRouter } from "next/navigation";
@@ -37,7 +37,6 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
   const [answers, setAnswers] = useState<Answer[]>([]);
   const [activeQuestion, setActiveQuestion] = useState(0);
   const [phase, setPhase] = useState<"waiting" | "instructions" | "exam" | "ended">("waiting");
-  const [now, setNow] = useState(new Date());
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [showSubmitModal, setShowSubmitModal] = useState<boolean>(false);
@@ -52,6 +51,24 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
   const warningsCountRef = useRef<number>(0);
   const isWarningModalOpenRef = useRef<boolean>(false);
   const isSubmittingOrEndedRef = useRef<boolean>(false);
+  const isSubmittingRef = useRef<boolean>(false);
+  const answersRef = useRef<Answer[]>([]);
+
+  useEffect(() => {
+    answersRef.current = answers;
+  }, [answers]);
+
+  const answerMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const a of answers) {
+      map.set(String(a.questionIndex), a.selectedOptionIndex);
+    }
+    return map;
+  }, [answers]);
+
+  const reviewSet = useMemo(() => {
+    return new Set<string>(reviewIndices.map((i) => String(i)));
+  }, [reviewIndices]);
 
   useEffect(() => {
     warningsCountRef.current = warningsCount;
@@ -207,7 +224,7 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
 
     const resync = async () => {
       try {
-        const res = await axios.get(`${API_URL}/api/exam/${id}`, { withCredentials: true });
+        const res = await axios.get(`${API_URL}/ping`, { timeout: 5000 });
         applyServerTimeFromResponse(res);
       } catch (e) {
         console.error("Time resync failed, keeping last known offset", e);
@@ -224,57 +241,61 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
     const isMock = !!(exam.isMockExam || exam.is_mock);
 
     const timer = setInterval(() => {
-      const currentTime = new Date(getServerNow());
-      setNow(currentTime);
+      const currentTimeMs = getServerNow();
 
       if (isMock) {
         if (phase === "exam") {
           const startRef = examStartedAt || localStorage.getItem(`exam_startedAt_${id}`);
           if (startRef) {
-            const elapsedSeconds = Math.floor((currentTime.getTime() - new Date(startRef).getTime()) / 1000);
+            const elapsedSeconds = Math.floor((currentTimeMs - new Date(startRef).getTime()) / 1000);
             const totalSeconds = (exam.duration || 60) * 60;
-            const remaining = totalSeconds - elapsedSeconds;
-            setTimeLeft(Math.max(0, remaining));
+            const remaining = Math.max(0, totalSeconds - elapsedSeconds);
+            setTimeLeft((prev) => (prev === remaining ? prev : remaining));
 
             if (remaining <= 0) {
               clearInterval(timer);
               submitExam(true);
             }
           } else {
-            setTimeLeft((exam.duration || 60) * 60);
+            const fallback = (exam.duration || 60) * 60;
+            setTimeLeft((prev) => (prev === fallback ? prev : fallback));
           }
         } else {
-          setTimeLeft((exam.duration || 60) * 60);
+          const fallback = (exam.duration || 60) * 60;
+          setTimeLeft((prev) => (prev === fallback ? prev : fallback));
         }
       } else {
         const isReconduct = !!exam.isReconduct;
         const hasEndTime = exam.endTime !== null && exam.endTime !== undefined;
         if (isReconduct && !hasEndTime) {
-          setTimeLeft((exam.duration || 60) * 60);
+          const fallback = (exam.duration || 60) * 60;
+          setTimeLeft((prev) => (prev === fallback ? prev : fallback));
           return;
         }
 
         const startTime = new Date(exam.startTime).getTime();
         const endTime = new Date(exam.endTime).getTime();
-        const nowTime = currentTime.getTime();
 
-        if (nowTime < startTime) {
-          setPhase("waiting");
-        } else if (nowTime >= startTime && nowTime <= endTime) {
+        if (currentTimeMs < startTime) {
+          setPhase((prev) => (prev === "waiting" ? prev : "waiting"));
+        } else if (currentTimeMs >= startTime && currentTimeMs <= endTime) {
           if (phase === "waiting") {
             setPhase("instructions");
           }
 
-          const secondsLeft = Math.floor((endTime - nowTime) / 1000);
-          setTimeLeft(secondsLeft);
+          const secondsLeft = Math.max(0, Math.floor((endTime - currentTimeMs) / 1000));
+          setTimeLeft((prev) => (prev === secondsLeft ? prev : secondsLeft));
 
           if (secondsLeft <= 0) {
             clearInterval(timer);
             submitExam(true);
           }
-        } else if (nowTime > endTime) {
+        } else if (currentTimeMs > endTime) {
+          clearInterval(timer);
+          if (phase === "exam") {
+            submitExam(true);
+          }
           setPhase("ended");
-          if (phase === "exam") submitExam(true);
         }
       }
     }, 1000);
@@ -283,16 +304,22 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
 
   const handleOptionSelect = (questionIndex: number | string, optionIndex: number) => {
     if (questionIndex === undefined || questionIndex === null) return;
-    setAnswers(prev => {
-      const existing = prev.findIndex(a => a.questionIndex === questionIndex);
-      let updated;
+    setAnswers((prev) => {
+      const existing = prev.findIndex((a) => String(a.questionIndex) === String(questionIndex));
+      let updated: Answer[];
       if (existing !== -1) {
-        updated = [...prev];
-        updated[existing].selectedOptionIndex = optionIndex;
+        updated = prev.map((a, idx) =>
+          idx === existing ? { ...a, selectedOptionIndex: optionIndex } : a
+        );
       } else {
         updated = [...prev, { questionIndex, selectedOptionIndex: optionIndex }];
       }
-      localStorage.setItem(`exam_progress_${id}`, JSON.stringify(updated));
+      answersRef.current = updated;
+      try {
+        localStorage.setItem(`exam_progress_${id}`, JSON.stringify(updated));
+      } catch (e) {
+        console.error("Failed to save progress to localStorage", e);
+      }
       return updated;
     });
   };
@@ -305,8 +332,6 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
       return updated;
     });
   };
-
-  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const enterFullscreen = () => {
     const elem = document.documentElement;
@@ -363,7 +388,6 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
 
     const handleFullscreenChange = () => {
       const isFull = !!document.fullscreenElement;
-      setIsFullscreen(isFull);
       if (!isFull && !isSubmittingOrEndedRef.current) {
         triggerViolation("Fullscreen exit");
       }
@@ -442,16 +466,26 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
   };
 
   const submitExam = async (isAutoSubmit = false) => {
-    if (!isAutoSubmit && answers.length < (exam?.questions?.length || 0)) {
+    if (isSubmittingRef.current) return;
+    const latestAnswers = answersRef.current;
+
+    if (!isAutoSubmit && latestAnswers.length < (exam?.questions?.length || 0)) {
       const ok = window.confirm("You have unanswered questions. Submit anyway?");
       if (!ok) return;
     }
 
+    isSubmittingRef.current = true;
+    isSubmittingOrEndedRef.current = true;
     setSubmitting(true);
     try {
       const token = localStorage.getItem("token");
       const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const res = await axios.post(`${API_URL}/api/exam/${id}/submit`, { answers, startedAt: examStartedAt }, { withCredentials: true, headers });
+      const startedRef = examStartedAt || localStorage.getItem(`exam_startedAt_${id}`);
+      const res = await axios.post(
+        `${API_URL}/api/exam/${id}/submit`,
+        { answers: latestAnswers, startedAt: startedRef },
+        { withCredentials: true, headers }
+      );
       if (res.data.success) {
         localStorage.removeItem(`exam_progress_${id}`);
         localStorage.removeItem(`exam_review_${id}`);
@@ -463,8 +497,14 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
         }
         setResult(res.data.result);
         setShowSubmitModal(true);
+      } else {
+        isSubmittingRef.current = false;
+        isSubmittingOrEndedRef.current = false;
+        alert(res.data.message || "Failed to submit exam");
       }
     } catch (err: any) {
+      isSubmittingRef.current = false;
+      isSubmittingOrEndedRef.current = false;
       alert(err.response?.data?.message || "Failed to submit exam");
     } finally {
       setSubmitting(false);
@@ -697,8 +737,8 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
             {exam?.questions?.map((q: any, qIndex: number) => {
               if (activeQuestion !== qIndex) return null;
               const questionId = q.id !== undefined && q.id !== null ? q.id : (q._id ? q._id : qIndex);
-              const studentAnswer = answers.find(a => a.questionIndex === questionId);
-              const isReviewed = reviewIndices.includes(questionId);
+              const selectedOptionIndex = answerMap.get(String(questionId));
+              const isReviewed = reviewSet.has(String(questionId));
               return (
                 <div key={questionId} className="bg-white rounded-3xl shadow-xl shadow-slate-200/50 border border-slate-100 overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-500">
                   <div className="p-8">
@@ -722,7 +762,7 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
                     </div>
                     <div className="space-y-4">
                       {q.options.map((option: string, oIndex: number) => {
-                        const isSelected = studentAnswer?.selectedOptionIndex === oIndex;
+                        const isSelected = selectedOptionIndex === oIndex;
                         return (
                           <button key={oIndex} onClick={() => handleOptionSelect(questionId, oIndex)} className={`w-full group flex items-center justify-between p-5 rounded-2xl border-2 transition-all duration-300 ${isSelected ? "border-blue-600 bg-blue-50 shadow-md" : "border-slate-100 hover:border-blue-200 hover:bg-slate-50"}`}>
                             <div className="flex items-center gap-4">
@@ -753,8 +793,8 @@ export default function TakeExamPage({ params }: { params: Promise<{ id: string 
             <div className="grid grid-cols-4 gap-2.5">
               {exam?.questions?.map((q: any, idx: number) => {
                 const questionId = q.id !== undefined && q.id !== null ? q.id : (q._id ? q._id : idx);
-                const isAnswered = answers.some(a => a.questionIndex === questionId);
-                const isReviewed = reviewIndices.includes(questionId);
+                const isAnswered = answerMap.has(String(questionId));
+                const isReviewed = reviewSet.has(String(questionId));
                 const isActive = activeQuestion === idx;
                 let bgColor = "bg-white text-slate-400 border-slate-100 hover:border-blue-400 hover:text-blue-600";
                 if (isActive) bgColor = "bg-blue-600 text-white border-blue-600 shadow-lg shadow-blue-200 ring-2 ring-blue-100 ring-offset-2";

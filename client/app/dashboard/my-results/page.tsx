@@ -6,6 +6,7 @@ import { API_URL } from "@/lib/api";
 import { useRouter } from "next/navigation";
 import Navbar from "@/components/Navbar";
 import Sidebar from "@/components/Sidebar";
+import { exportExamToPdf, type ExportQuestion } from "@/lib/exportExamPdf";
 
 interface ResultsUser {
   name: string;
@@ -19,6 +20,7 @@ interface ResultExam {
   passingScore?: number;
   totalMarks?: number;
   showResult?: boolean;
+  allowQuestionPaperPdf?: boolean;
   is_mock?: boolean;
   isMockExam?: boolean;
 }
@@ -107,6 +109,14 @@ function ArrowRightIcon({ className = "w-3.5 h-3.5" }: { className?: string }) {
   );
 }
 
+function DownloadIcon({ className = "w-3.5 h-3.5" }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+    </svg>
+  );
+}
+
 export default function MyResults() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
@@ -114,6 +124,49 @@ export default function MyResults() {
   const [user, setUser] = useState<ResultsUser | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
+
+  const handleDownloadQuestionPaper = async (examId: string) => {
+    setError(null);
+    setDownloadingPdfId(examId);
+    try {
+      const res = await axios.get<{
+        success: boolean;
+        message?: string;
+        exam?: {
+          title: string;
+          description?: string;
+          totalMarks: number;
+          passingScore: number;
+          duration?: number;
+          questions: ExportQuestion[];
+        };
+      }>(`${API_URL}/api/exam/${examId}/question-paper-pdf`, {
+        withCredentials: true,
+      });
+      if (res.data.success && res.data.exam) {
+        exportExamToPdf({
+          title: res.data.exam.title,
+          description: res.data.exam.description,
+          totalMarks: res.data.exam.totalMarks,
+          passingScore: res.data.exam.passingScore,
+          duration: res.data.exam.duration,
+          questions: res.data.exam.questions,
+          includeAnswers: false,
+        });
+      } else {
+        setError(res.data.message || "Unable to download question paper PDF.");
+      }
+    } catch (err) {
+      if (axios.isAxiosError<{ message?: string }>(err)) {
+        setError(err.response?.data?.message || "Question paper PDF download is not enabled for this exam.");
+      } else {
+        setError("Failed to download question paper PDF.");
+      }
+    } finally {
+      setDownloadingPdfId(null);
+    }
+  };
 
   const fetchResults = useCallback(async () => {
     setError(null);
@@ -507,27 +560,48 @@ export default function MyResults() {
                                 <td className="p-4 text-right whitespace-nowrap">
                                   {!exam ? (
                                     <span className="text-xs text-zinc-400 font-medium">Unavailable</span>
-                                  ) : canView ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => router.push(`/dashboard/my-results/${exam._id}`)}
-                                      className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-50 text-blue-600 rounded-xl font-bold text-xs hover:bg-blue-600 hover:text-white transition-all shadow-sm"
-                                    >
-                                      <span>Review Answers</span>
-                                      <ArrowRightIcon className="w-3.5 h-3.5" />
-                                    </button>
                                   ) : (
-                                    <div className="inline-flex flex-col items-end">
-                                      <span
-                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-zinc-100 text-zinc-600 rounded-xl font-semibold text-xs cursor-not-allowed"
-                                        title="Your instructor has not published results yet"
-                                      >
-                                        <LockIcon className="w-3.5 h-3.5" />
-                                        Results Pending
-                                      </span>
-                                      <span className="text-[11px] text-zinc-400 mt-1">
-                                        Awaiting instructor release
-                                      </span>
+                                    <div className="inline-flex flex-col items-end gap-2">
+                                      <div className="inline-flex flex-wrap items-center justify-end gap-2">
+                                        {Boolean(exam.allowQuestionPaperPdf) && (
+                                          <button
+                                            type="button"
+                                            onClick={() => handleDownloadQuestionPaper(exam._id)}
+                                            disabled={downloadingPdfId === exam._id}
+                                            className="inline-flex items-center gap-1.5 px-3 py-2 bg-zinc-100 text-zinc-700 border border-zinc-200 rounded-xl font-bold text-xs hover:bg-zinc-900 hover:text-white hover:border-zinc-900 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+                                          >
+                                            {downloadingPdfId === exam._id ? (
+                                              <span className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                                            ) : (
+                                              <DownloadIcon className="w-3.5 h-3.5" />
+                                            )}
+                                            <span>Download Question Paper PDF</span>
+                                          </button>
+                                        )}
+                                        {canView ? (
+                                          <button
+                                            type="button"
+                                            onClick={() => router.push(`/dashboard/my-results/${exam._id}`)}
+                                            className="inline-flex items-center gap-1.5 px-4 py-2 bg-blue-50 text-blue-600 rounded-xl font-bold text-xs hover:bg-blue-600 hover:text-white transition-all shadow-sm"
+                                          >
+                                            <span>Review Answers</span>
+                                            <ArrowRightIcon className="w-3.5 h-3.5" />
+                                          </button>
+                                        ) : (
+                                          <span
+                                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-zinc-100 text-zinc-600 rounded-xl font-semibold text-xs cursor-not-allowed"
+                                            title="Your instructor has not published results yet"
+                                          >
+                                            <LockIcon className="w-3.5 h-3.5" />
+                                            Results Pending
+                                          </span>
+                                        )}
+                                      </div>
+                                      {!canView && (
+                                        <span className="text-[11px] text-zinc-400">
+                                          Awaiting instructor release
+                                        </span>
+                                      )}
                                     </div>
                                   )}
                                 </td>
@@ -623,30 +697,49 @@ export default function MyResults() {
                             </div>
                           </div>
 
-                          <div className="pt-1">
+                          <div className="pt-1 space-y-2">
                             {!exam ? (
                               <span className="block text-center text-xs text-zinc-400 py-2 bg-zinc-50 rounded-xl">
                                 Result details unavailable
                               </span>
-                            ) : canView ? (
-                              <button
-                                type="button"
-                                onClick={() => router.push(`/dashboard/my-results/${exam._id}`)}
-                                className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-blue-50 text-blue-600 rounded-xl font-bold text-xs hover:bg-blue-600 hover:text-white transition-all"
-                              >
-                                <span>Review Answers</span>
-                                <ArrowRightIcon className="w-3.5 h-3.5" />
-                              </button>
                             ) : (
-                              <div className="text-center py-2.5 px-3 bg-amber-50/70 border border-amber-100 rounded-xl">
-                                <p className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-amber-800">
-                                  <LockIcon className="w-3.5 h-3.5" />
-                                  Results Pending Release
-                                </p>
-                                <p className="text-[11px] text-amber-700/80 mt-0.5">
-                                  Scores and answers will appear once your instructor publishes them.
-                                </p>
-                              </div>
+                              <>
+                                {canView ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => router.push(`/dashboard/my-results/${exam._id}`)}
+                                    className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-blue-50 text-blue-600 rounded-xl font-bold text-xs hover:bg-blue-600 hover:text-white transition-all"
+                                  >
+                                    <span>Review Answers</span>
+                                    <ArrowRightIcon className="w-3.5 h-3.5" />
+                                  </button>
+                                ) : (
+                                  <div className="text-center py-2.5 px-3 bg-amber-50/70 border border-amber-100 rounded-xl">
+                                    <p className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-amber-800">
+                                      <LockIcon className="w-3.5 h-3.5" />
+                                      Results Pending Release
+                                    </p>
+                                    <p className="text-[11px] text-amber-700/80 mt-0.5">
+                                      Scores and answers will appear once your instructor publishes them.
+                                    </p>
+                                  </div>
+                                )}
+                                {Boolean(exam.allowQuestionPaperPdf) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDownloadQuestionPaper(exam._id)}
+                                    disabled={downloadingPdfId === exam._id}
+                                    className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 bg-zinc-100 text-zinc-700 border border-zinc-200 rounded-xl font-bold text-xs hover:bg-zinc-900 hover:text-white hover:border-zinc-900 transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+                                  >
+                                    {downloadingPdfId === exam._id ? (
+                                      <span className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                                    ) : (
+                                      <DownloadIcon className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>Download Question Paper PDF</span>
+                                  </button>
+                                )}
+                              </>
                             )}
                           </div>
                         </div>

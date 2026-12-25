@@ -1,13 +1,12 @@
-import mongoose from "mongoose";
-import dotenv from "dotenv";
+import "dotenv/config";
 import bcrypt from "bcrypt";
-import User from "./model/user.model.js";
 
-dotenv.config();
+import { authConnection } from "./config/db.js";
+import User from "./model/user.model.js";
 
 const seedUser = async () => {
     try {
-        await mongoose.connect(process.env.AUTH_DB_URI);
+        await authConnection.asPromise();
         console.log("MongoDB Connected for seeding");
 
         const testEmail = "testuser@example.com"; // CHANGE THIS to your email to test
@@ -28,10 +27,10 @@ const seedUser = async () => {
             });
             console.log(`User ${testEmail} created with admin role and password: ${testPassword}`);
         }
-
-        mongoose.connection.close();
     } catch (err) {
         console.error(err);
+    } finally {
+        await authConnection.close(false);
     }
 };
 

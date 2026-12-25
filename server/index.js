@@ -1,16 +1,14 @@
+import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import compression from "compression";
-import dotenv from "dotenv";
 import mongoose from "mongoose";
 import passport from "passport";
 import { Strategy as GoogleStrategy } from "passport-google-oauth20";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
 import User from "./model/user.model.js";
-
-dotenv.config();
 
 const app = express();
 app.set("trust proxy", 1);
@@ -78,7 +76,7 @@ app.get("/", (req, res) => {
 });
 
 app.get("/ping", (req, res) => {
-    res.status(200).json({ status: "ok" });
+    res.status(200).json({ status: "ok", serverTime: new Date().toISOString() });
 });
 
 // Global Error Handler
@@ -92,15 +90,31 @@ const server = app.listen(PORT, () => {
 });
 
 // Graceful Shutdown
+let isShuttingDown = false;
 const shutdown = async (signal) => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
     console.log(`\n${signal} received. Shutting down gracefully...`);
-    server.close(() => {
-        mongoose.connection.close(false, () => {
+
+    const forceExitTimer = setTimeout(() => process.exit(1), 10000);
+    forceExitTimer.unref();
+
+    server.close(async () => {
+        try {
+            const closeTasks = [examConnection.close(false)];
+            if (authConnection !== examConnection && typeof authConnection.close === "function") {
+                closeTasks.push(authConnection.close(false));
+            }
+            await Promise.allSettled(closeTasks);
             console.log("MongoDB connections closed.");
+            clearTimeout(forceExitTimer);
             process.exit(0);
-        });
+        } catch (err) {
+            console.error("Error closing MongoDB connections:", err);
+            clearTimeout(forceExitTimer);
+            process.exit(1);
+        }
     });
-    setTimeout(() => process.exit(1), 10000);
 };
 
 process.on("SIGTERM", () => shutdown("SIGTERM"));

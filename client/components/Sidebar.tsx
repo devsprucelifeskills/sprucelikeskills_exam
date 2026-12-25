@@ -154,7 +154,7 @@ export default function Sidebar({ role }: SidebarProps) {
               {icons.settings}
             </span>
             <span className="text-sm">Settings</span>
-            <span className="ml-auto text-[10px] font-bold bg-zinc-100 text-zinc-500 px-2 py-0.5 rounded-full uppercase">
+            <span className="ml-auto whitespace-nowrap shrink-0 text-[10px] font-bold bg-zinc-100 text-zinc-500 px-2 py-0.5 rounded-full uppercase">
               Coming Soon
             </span>
           </div>

@@ -5,6 +5,7 @@ import ExamResult from "../model/examResult.model.js";
 import ExamReconduct from "../model/examReconduct.model.js";
 import User from "../model/user.model.js";
 import isAuthenticated from "../middleware/isAuthenticated.js";
+import { examSubmitLimiter } from "../config/rateLimiter.js";
 import mongoose from "mongoose";
 
 import multer from "multer";
@@ -47,6 +48,21 @@ const isManager = (req, res, next) => {
     } else {
         res.status(403).json({ success: false, message: "Access denied. Managers only." });
     }
+};
+
+// Admins can manage all exams; trainers can only manage exams they created
+const canManageExam = (exam, user) => {
+    if (!exam || !user) return false;
+    if (user.role === "admin") return true;
+    return exam.createdBy && exam.createdBy.toString() === user.id;
+};
+
+const sanitizeExportFilename = (name) => {
+    const cleaned = String(name || "Exam")
+        .trim()
+        .replace(/[<>:"/\\|?*\x00-\x1f]/g, "")
+        .replace(/\s+/g, "_");
+    return cleaned || "Exam";
 };
 
 // Deterministic PRNG (Mulberry32) for reproducible question sampling per student
@@ -101,16 +117,21 @@ const getStudentAssignedQuestions = (exam, studentId) => {
 router.get("/admin/all", isAuthenticated, isManager, async (req, res) => {
     try {
         const { type } = req.query;
-        const query = { createdBy: req.user.id };
+        const matchStage = { createdBy: new mongoose.Types.ObjectId(req.user.id) };
 
         if (type === "mock") {
-            query.$or = [{ isMockExam: true }, { is_mock: true }];
+            matchStage.$or = [{ isMockExam: true }, { is_mock: true }];
         } else if (type === "actual") {
-            query.isMockExam = { $ne: true };
-            query.is_mock = { $ne: true };
+            matchStage.isMockExam = { $ne: true };
+            matchStage.is_mock = { $ne: true };
         }
 
-        const exams = await Exam.find(query).sort({ createdAt: -1 });
+        const exams = await Exam.aggregate([
+            { $match: matchStage },
+            { $sort: { createdAt: -1 } },
+            { $addFields: { questionCount: { $size: { $ifNull: ["$questions", []] } } } },
+            { $project: { questions: 0 } }
+        ]);
         res.json({ success: true, exams });
     } catch (err) {
         console.error("Error fetching all exams:", err);
@@ -300,10 +321,10 @@ router.get("/batches/:courseId", isAuthenticated, isManager, async (req, res) =>
 
 // 3. Create a new Exam
 router.post("/create", isAuthenticated, isManager, async (req, res) => {
-    const {
+        const {
         title, description, duration, courseId, batchIds,
         allowedStudents, passingScore, totalMarks, questions, startTime, endTime, isPublic, enableAntiCheating, eventId,
-        isMockExam, is_mock, isInterviewPrep, questionsPerStudent, showResult
+        isMockExam, is_mock, isInterviewPrep, questionsPerStudent, showResult, allowQuestionPaperPdf
     } = req.body;
 
     try {
@@ -348,6 +369,7 @@ router.post("/create", isAuthenticated, isManager, async (req, res) => {
             questionsPerStudent: isMock ? (Math.max(0, Number(questionsPerStudent)) || 0) : 0,
             enableAntiCheating: !!enableAntiCheating,
             showResult: !!showResult,
+            allowQuestionPaperPdf: !!allowQuestionPaperPdf,
             createdBy: req.user.id
         });
 
@@ -370,7 +392,7 @@ router.put("/admin/:id", isAuthenticated, isManager, async (req, res) => {
         const {
             title, description, duration, courseId, batchIds,
             allowedStudents, passingScore, totalMarks, questions, startTime, endTime, isPublic, enableAntiCheating, eventId,
-            isMockExam, is_mock, isInterviewPrep, questionsPerStudent, showResult
+            isMockExam, is_mock, isInterviewPrep, questionsPerStudent, showResult, allowQuestionPaperPdf
         } = req.body;
 
         const isMock = !!(is_mock !== undefined ? is_mock : isMockExam);
@@ -381,13 +403,21 @@ router.put("/admin/:id", isAuthenticated, isManager, async (req, res) => {
             : (parsedEnd && !Number.isNaN(parsedEnd.getTime()) && parsedEnd > start ? parsedEnd
                 : new Date(start.getTime() + (duration || 60) * 60000));
 
+        const existingExam = await Exam.findById(id).select("createdBy").lean();
+        if (!existingExam) {
+            return res.status(404).json({ success: false, message: "Exam not found" });
+        }
+        if (!canManageExam(existingExam, req.user)) {
+            return res.status(403).json({ success: false, message: "You are not authorized to edit this exam" });
+        }
+
         const updatedExam = await Exam.findByIdAndUpdate(id, {
             title,
             description,
             duration: duration || 60,
             startTime: start,
             endTime: end,
-            eventId: eventId || null,
+            ...(eventId !== undefined ? { eventId: eventId || null } : {}),
             courseId: (isPublic && !isMock) ? undefined : courseId,
             batchIds: (isPublic || isMock) ? [] : (batchIds || []),
             allowedStudents: (isPublic || isMock) ? [] : (allowedStudents || []),
@@ -400,7 +430,10 @@ router.put("/admin/:id", isAuthenticated, isManager, async (req, res) => {
             isInterviewPrep: isMock ? !!isInterviewPrep : false,
             questionsPerStudent: isMock ? (Math.max(0, Number(questionsPerStudent)) || 0) : 0,
             enableAntiCheating: !!enableAntiCheating,
-            showResult: !!showResult
+            showResult: !!showResult,
+            ...(allowQuestionPaperPdf !== undefined
+                ? { allowQuestionPaperPdf: Boolean(allowQuestionPaperPdf) }
+                : {})
         }, { new: true });
 
 
@@ -426,6 +459,9 @@ router.get("/admin/:id", isAuthenticated, isManager, async (req, res) => {
         const exam = await Exam.findById(id).lean();
         if (!exam) {
             return res.status(404).json({ success: false, message: "Exam not found" });
+        }
+        if (!canManageExam(exam, req.user)) {
+            return res.status(403).json({ success: false, message: "You are not authorized to access this exam" });
         }
 
         res.json({ success: true, exam });
@@ -511,16 +547,22 @@ router.get("/admin/exam-results/:examId/json", isAuthenticated, isManager, async
         if (!exam) {
             return res.status(404).json({ success: false, message: "Exam not found" });
         }
+        if (!canManageExam(exam, req.user)) {
+            return res.status(403).json({ success: false, message: "You are not authorized to download results for this exam" });
+        }
 
         const filter = { examId };
         if (startDate || endDate) {
             filter.createdAt = {};
-            if (startDate) filter.createdAt.$gte = new Date(startDate);
-            if (endDate) {
-                const end = new Date(endDate);
-                end.setHours(23, 59, 59, 999);
-                filter.createdAt.$lte = end;
+            if (startDate) {
+                const start = new Date(`${startDate}T00:00:00.000+05:30`);
+                if (!Number.isNaN(start.getTime())) filter.createdAt.$gte = start;
             }
+            if (endDate) {
+                const end = new Date(`${endDate}T23:59:59.999+05:30`);
+                if (!Number.isNaN(end.getTime())) filter.createdAt.$lte = end;
+            }
+            if (Object.keys(filter.createdAt).length === 0) delete filter.createdAt;
         }
 
         const results = await ExamResult.find(filter)
@@ -539,6 +581,7 @@ router.get("/admin/exam-results/:examId/json", isAuthenticated, isManager, async
                 totalMarks: exam.totalMarks,
             },
             filter: {
+                timezone: "IST (UTC+05:30)",
                 startDate: startDate || null,
                 endDate: endDate || null,
             },
@@ -555,7 +598,7 @@ router.get("/admin/exam-results/:examId/json", isAuthenticated, isManager, async
             })),
         };
 
-        res.setHeader("Content-Disposition", `attachment; filename="${exam.title.replace(/\s+/g, "_")}_Results.json"`);
+        res.setHeader("Content-Disposition", `attachment; filename="${sanitizeExportFilename(exam.title)}_Results.json"`);
         res.setHeader("Content-Type", "application/json");
         res.json(responseData);
     } catch (err) {
@@ -573,10 +616,13 @@ router.get("/admin/exam-results/:examId", isAuthenticated, isManager, async (req
         }
 
         const exam = await Exam.findById(examId)
-            .select("title description duration passingScore totalMarks startTime endTime questions")
+            .select("title description duration passingScore totalMarks startTime endTime questions createdBy")
             .lean();
         if (!exam) {
             return res.status(404).json({ success: false, message: "Exam not found" });
+        }
+        if (!canManageExam(exam, req.user)) {
+            return res.status(403).json({ success: false, message: "You are not authorized to view results for this exam" });
         }
 
         const results = await ExamResult.find({ examId: req.params.examId })
@@ -602,6 +648,14 @@ router.post("/admin/reconduct/:examId/:studentId", isAuthenticated, isManager, a
         const { examId, studentId } = req.params;
         if (!isValidObjectId(examId) || !isValidObjectId(studentId)) {
             return res.status(400).json({ success: false, message: "Invalid ID(s) provided" });
+        }
+
+        const exam = await Exam.findById(examId).select("createdBy").lean();
+        if (!exam) {
+            return res.status(404).json({ success: false, message: "Exam not found" });
+        }
+        if (!canManageExam(exam, req.user)) {
+            return res.status(403).json({ success: false, message: "You are not authorized to reconduct this exam" });
         }
 
         const deleted = await ExamResult.findOneAndDelete({
@@ -643,6 +697,9 @@ router.patch("/admin/toggle-active/:id", isAuthenticated, isManager, async (req,
         if (!exam) {
             return res.status(404).json({ success: false, message: "Exam not found" });
         }
+        if (!canManageExam(exam, req.user)) {
+            return res.status(403).json({ success: false, message: "You are not authorized to modify this exam" });
+        }
 
         exam.isActive = !exam.isActive;
         await exam.save();
@@ -666,6 +723,9 @@ router.patch("/admin/toggle-show-result/:id", isAuthenticated, isManager, async 
         if (!exam) {
             return res.status(404).json({ success: false, message: "Exam not found" });
         }
+        if (!canManageExam(exam, req.user)) {
+            return res.status(403).json({ success: false, message: "You are not authorized to modify this exam" });
+        }
 
         exam.showResult = !exam.showResult;
         await exam.save();
@@ -682,6 +742,37 @@ router.patch("/admin/toggle-show-result/:id", isAuthenticated, isManager, async 
     }
 });
 
+// 8c. Toggle Allow Students to Download Question Paper PDF
+router.patch("/admin/toggle-question-paper-pdf/:id", isAuthenticated, isManager, async (req, res) => {
+    try {
+        const { id } = req.params;
+        if (!isValidObjectId(id)) {
+            return res.status(400).json({ success: false, message: "Invalid Exam ID" });
+        }
+
+        const exam = await Exam.findById(id);
+        if (!exam) {
+            return res.status(404).json({ success: false, message: "Exam not found" });
+        }
+        if (!canManageExam(exam, req.user)) {
+            return res.status(403).json({ success: false, message: "You are not authorized to modify this exam" });
+        }
+
+        exam.allowQuestionPaperPdf = !exam.allowQuestionPaperPdf;
+        await exam.save();
+
+        res.json({
+            success: true,
+            message: `Question paper PDF download is now ${exam.allowQuestionPaperPdf ? "enabled" : "disabled"} for students`,
+            allowQuestionPaperPdf: exam.allowQuestionPaperPdf,
+            exam
+        });
+    } catch (err) {
+        console.error("Error toggling question paper PDF permission:", err);
+        res.status(500).json({ success: false, message: "Failed to toggle question paper PDF permission" });
+    }
+});
+
 // 9. Delete Exam
 router.delete("/admin/:id", isAuthenticated, isManager, async (req, res) => {
     try {
@@ -694,8 +785,12 @@ router.delete("/admin/:id", isAuthenticated, isManager, async (req, res) => {
         if (!exam) {
             return res.status(404).json({ success: false, message: "Exam not found" });
         }
+        if (!canManageExam(exam, req.user)) {
+            return res.status(403).json({ success: false, message: "You are not authorized to delete this exam" });
+        }
 
         await ExamResult.deleteMany({ examId: id });
+        await ExamReconduct.deleteMany({ examId: id });
         await Exam.findByIdAndDelete(id);
 
         res.json({ success: true, message: "Exam deleted successfully" });
@@ -727,7 +822,7 @@ router.get("/available", isAuthenticated, async (req, res) => {
                 isMockExam: { $ne: true },
                 is_mock: { $ne: true }
             })
-                .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId showResult")
+                .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId showResult allowQuestionPaperPdf startTime")
                 .lean();
         }
 
@@ -750,7 +845,7 @@ router.get("/available", isAuthenticated, async (req, res) => {
                 isMockExam: { $ne: true },
                 is_mock: { $ne: true }
             })
-                .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId showResult")
+                .select("title description duration passingScore totalMarks batchIds createdAt isPublic eventId isMockExam is_mock isInterviewPrep questionsPerStudent courseId showResult allowQuestionPaperPdf startTime")
                 .lean();
         }
 
@@ -807,7 +902,7 @@ router.get("/my-results/all", isAuthenticated, async (req, res) => {
     try {
         const isPrivileged = req.user.role === "admin" || req.user.role === "trainer";
         const results = await ExamResult.find({ studentId: req.user.id })
-            .populate("examId", "title passingScore totalMarks duration showResult is_mock isMockExam")
+            .populate("examId", "title passingScore totalMarks duration showResult allowQuestionPaperPdf is_mock isMockExam")
             .sort({ createdAt: -1 })
             .lean();
 
@@ -864,7 +959,8 @@ router.get("/my-results/:examId", isAuthenticated, async (req, res) => {
                     description: exam.description,
                     totalMarks: exam.totalMarks,
                     passingScore: exam.passingScore,
-                    showResult: false
+                    showResult: false,
+                    allowQuestionPaperPdf: Boolean(exam.allowQuestionPaperPdf)
                 },
                 result: {
                     _id: result._id,
@@ -934,7 +1030,8 @@ router.get("/my-results/:examId", isAuthenticated, async (req, res) => {
                 duration: exam.duration,
                 totalMarks: exam.totalMarks,
                 passingScore: exam.passingScore,
-                showResult: exam.showResult
+                showResult: exam.showResult,
+                allowQuestionPaperPdf: Boolean(exam.allowQuestionPaperPdf)
             },
             result: {
                 _id: result._id,
@@ -1042,13 +1139,53 @@ router.post("/:id/start", isAuthenticated, async (req, res) => {
 });
 
 // 10. Submit Exam
-router.post("/:id/submit", isAuthenticated, async (req, res) => {
+router.post("/:id/submit", isAuthenticated, examSubmitLimiter, async (req, res) => {
     try {
-        const { answers, startedAt } = req.body;
+        const { id } = req.params;
+        if (!isValidObjectId(id)) {
+            return res.status(400).json({ success: false, message: "Invalid Exam ID" });
+        }
 
-        const exam = await Exam.findById(req.params.id).lean();
+        const { answers, startedAt } = req.body || {};
+        if (!Array.isArray(answers)) {
+            return res.status(400).json({ success: false, message: "Invalid answers payload" });
+        }
+
+        const exam = await Exam.findById(id).lean();
         if (!exam || !exam.isActive) {
             return res.status(404).json({ success: false, message: "Exam not found" });
+        }
+
+        const isAdminOrTrainer = req.user.role === "admin" || req.user.role === "trainer";
+        const isCreator = exam.createdBy && exam.createdBy.toString() === req.user.id;
+        const isAllowedStudent = Array.isArray(exam.allowedStudents) &&
+            exam.allowedStudents.map(sid => sid.toString()).includes(req.user.id);
+        const isPublicExam = Boolean(exam.isPublic);
+        const isEventExam = Boolean(exam.eventId);
+        const isMockExam = Boolean(exam.isMockExam || exam.is_mock);
+
+        if (!isAdminOrTrainer && !isCreator && !isAllowedStudent && !isPublicExam && !isEventExam && !isMockExam) {
+            return res.status(403).json({ success: false, message: "You are not authorized to submit this exam" });
+        }
+
+        const reconduct = !isAdminOrTrainer
+            ? await ExamReconduct.findOne({ examId: exam._id, studentId: req.user.id }).lean()
+            : null;
+
+        if (!isAdminOrTrainer && !isMockExam) {
+            const nowMs = Date.now();
+            const startMs = exam.startTime ? new Date(exam.startTime).getTime() : 0;
+            const endMs = reconduct?.expiresAt
+                ? new Date(reconduct.expiresAt).getTime()
+                : (exam.endTime ? new Date(exam.endTime).getTime() : Infinity);
+            const GRACE_MS = 2 * 60 * 1000; // 2-minute network grace window
+
+            if (!reconduct && startMs && nowMs < startMs) {
+                return res.status(403).json({ success: false, message: "Exam has not started yet" });
+            }
+            if (Number.isFinite(endMs) && nowMs > endMs + GRACE_MS) {
+                return res.status(403).json({ success: false, message: "Submission window for this exam has closed" });
+            }
         }
 
         const previousAttempt = await ExamResult.findOne({ studentId: req.user.id, examId: exam._id });
@@ -1061,17 +1198,30 @@ router.post("/:id/submit", isAuthenticated, async (req, res) => {
         const totalAssigned = assignedQuestions.length || 1;
         const marksPerQuestion = exam.totalMarks / totalAssigned;
 
+        const answersByIndex = new Map();
+        answers.forEach((a) => {
+            if (a && a.questionIndex !== undefined && a.questionIndex !== null) {
+                answersByIndex.set(String(a.questionIndex), a.selectedOptionIndex);
+            }
+        });
+
         let score = 0;
         const processedAnswers = [];
 
         assignedQuestions.forEach((q) => {
-            const studentAnswer = answers.find(a => a.questionIndex === q.id);
-            if (studentAnswer && studentAnswer.selectedOptionIndex === q.correctOptionIndex) {
+            const rawChoice = answersByIndex.has(String(q.id)) ? answersByIndex.get(String(q.id)) : null;
+            const normalizedChoice =
+                rawChoice !== null && rawChoice !== undefined && rawChoice !== ""
+                    ? Number(rawChoice)
+                    : null;
+            const validChoice = normalizedChoice !== null && Number.isInteger(normalizedChoice) ? normalizedChoice : null;
+
+            if (validChoice !== null && validChoice === Number(q.correctOptionIndex)) {
                 score += marksPerQuestion;
             }
             processedAnswers.push({
                 questionIndex: q.id,
-                selectedOptionIndex: studentAnswer ? studentAnswer.selectedOptionIndex : null
+                selectedOptionIndex: validChoice
             });
         });
 
@@ -1114,6 +1264,98 @@ router.post("/:id/submit", isAuthenticated, async (req, res) => {
     } catch (err) {
         console.error("Error submitting exam:", err);
         res.status(500).json({ success: false, message: "Failed to submit exam" });
+    }
+});
+
+// 10b. Download Question Paper PDF payload (backend-enforced per-exam permission)
+router.get("/:id/question-paper-pdf", isAuthenticated, async (req, res) => {
+    try {
+        const { id } = req.params;
+        if (!isValidObjectId(id)) {
+            return res.status(400).json({ success: false, message: "Invalid Exam ID" });
+        }
+
+        const exam = await Exam.findById(id).lean();
+        if (!exam) {
+            return res.status(404).json({ success: false, message: "Exam not found" });
+        }
+
+        const isAdminOrTrainer = req.user.role === "admin" || req.user.role === "trainer";
+        const isCreator = exam.createdBy && exam.createdBy.toString() === req.user.id;
+        const isPrivileged = isAdminOrTrainer || isCreator;
+
+        if (!isPrivileged) {
+            if (!exam.isActive) {
+                return res.status(404).json({ success: false, message: "Exam not found or inactive" });
+            }
+
+            // Enforce per-exam permission strictly on the backend
+            if (!exam.allowQuestionPaperPdf) {
+                return res.status(403).json({
+                    success: false,
+                    message: "Question paper PDF download is not enabled for this exam."
+                });
+            }
+
+            const isAllowedStudent = Array.isArray(exam.allowedStudents) &&
+                exam.allowedStudents.map((sid) => sid.toString()).includes(req.user.id);
+            const isPublicExam = Boolean(exam.isPublic);
+            const isEventExam = Boolean(exam.eventId);
+            const isMockExam = Boolean(exam.isMockExam || exam.is_mock);
+            const previousAttempt = await ExamResult.findOne({
+                studentId: req.user.id,
+                examId: exam._id
+            }).select("_id").lean();
+
+            if (!isAllowedStudent && !isPublicExam && !isEventExam && !isMockExam && !previousAttempt) {
+                return res.status(403).json({
+                    success: false,
+                    message: "You are not authorized to access this exam's question paper."
+                });
+            }
+
+            const now = new Date();
+            if (!isMockExam && exam.startTime && now < new Date(exam.startTime)) {
+                return res.status(403).json({
+                    success: false,
+                    message: "Question paper PDF is not available before the exam starts."
+                });
+            }
+        }
+
+        const rawQuestions = isPrivileged
+            ? (exam.questions || [])
+            : getStudentAssignedQuestions(exam, req.user.id);
+
+        const totalAssigned = rawQuestions.length || 1;
+        const fallbackMarks = Math.round(((Number(exam.totalMarks) || 0) / totalAssigned) * 100) / 100;
+
+        // Never expose correctOptionIndex in student question paper response
+        const sanitizedQuestions = rawQuestions.map((q, idx) => ({
+            questionNumber: idx + 1,
+            text: q.text,
+            options: Array.isArray(q.options) ? q.options : [],
+            marks: q.marks !== undefined && q.marks !== null ? Number(q.marks) : (fallbackMarks || 1),
+            image: q.image || ""
+        }));
+
+        res.json({
+            success: true,
+            exam: {
+                _id: exam._id,
+                title: exam.title,
+                description: exam.description || "",
+                duration: exam.duration || 0,
+                startTime: exam.startTime || null,
+                totalMarks: exam.totalMarks || 0,
+                passingScore: exam.passingScore || 0,
+                allowQuestionPaperPdf: Boolean(exam.allowQuestionPaperPdf),
+                questions: sanitizedQuestions
+            }
+        });
+    } catch (err) {
+        console.error("Error fetching question paper PDF data:", err);
+        res.status(500).json({ success: false, message: "Failed to load question paper PDF." });
     }
 });
 

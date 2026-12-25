@@ -73,6 +73,7 @@ export default function CreateExam() {
   const [isInterviewPrep, setIsInterviewPrep] = useState(false);
   const [questionsPerStudent, setQuestionsPerStudent] = useState<number>(0);
   const [showResult, setShowResult] = useState(false);
+  const [allowQuestionPaperPdf, setAllowQuestionPaperPdf] = useState(false);
 
   const handleCategoryChange = (category: "actual" | "mock" | "event") => {
     setExamCategory(category);
@@ -376,7 +377,8 @@ export default function CreateExam() {
         isInterviewPrep: isMockMode ? isInterviewPrep : false,
         questionsPerStudent: isMockMode ? questionsPerStudent : 0,
         enableAntiCheating,
-        showResult
+        showResult,
+        allowQuestionPaperPdf
       }, { withCredentials: true });
 
       if (res.data.success) {
@@ -394,13 +396,13 @@ export default function CreateExam() {
   if (!user) return null;
 
   return (
-    <div className="min-h-screen bg-white font-sans flex flex-col">
+    <div className="h-screen overflow-hidden bg-white font-sans flex flex-col">
       <Navbar user={user} />
 
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-1 min-h-0 overflow-hidden">
         <Sidebar role={user.role} />
 
-        <main className="flex-1 overflow-y-auto p-8 max-w-4xl mx-auto w-full">
+        <main className="min-w-0 flex-1 overflow-y-auto p-4 md:p-8 max-w-4xl mx-auto w-full pb-20">
           <header className="mb-8">
             <h1 className="text-3xl font-extrabold text-zinc-900 ">Create New Exam</h1>
             <p className="text-zinc-500  mt-2">Design an MCQ assessment and assign it to a batch or event.</p>
@@ -769,6 +771,35 @@ export default function CreateExam() {
                   >
                     <span
                       className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-300 ${showResult ? 'translate-x-6' : 'translate-x-0'
+                        }`}
+                    />
+                  </button>
+                </div>
+
+                {/* Allow Question Paper PDF Download Toggle */}
+                <div className="p-4 rounded-2xl border-2 border-dashed border-blue-200 bg-blue-50/60 flex items-start justify-between gap-4">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <svg className="w-5 h-5 text-blue-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                      </svg>
+                      <p className="text-sm font-bold text-zinc-900">Allow Students to Download Question Paper PDF</p>
+                    </div>
+                    <p className="text-xs text-zinc-600 mt-1 max-w-md leading-relaxed">
+                      When enabled, authorized students can download this exam&apos;s question paper as a PDF (without correct answers). Disabled by default.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={allowQuestionPaperPdf}
+                    onClick={() => setAllowQuestionPaperPdf(prev => !prev)}
+                    className={`relative flex-shrink-0 w-12 h-6 rounded-full transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${allowQuestionPaperPdf ? 'bg-blue-600' : 'bg-zinc-300'
+                      }`}
+                    aria-label="Allow Students to Download Question Paper PDF"
+                  >
+                    <span
+                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-300 ${allowQuestionPaperPdf ? 'translate-x-6' : 'translate-x-0'
                         }`}
                     />
                   </button>

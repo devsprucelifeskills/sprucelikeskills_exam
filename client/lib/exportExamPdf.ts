@@ -3,7 +3,7 @@ import { jsPDF } from "jspdf";
 export interface ExportQuestion {
     text: string;
     options: string[];
-    correctOptionIndex: number;
+    correctOptionIndex?: number;
     correctAnswerIndex?: number;
     marks: number;
 }
@@ -13,13 +13,17 @@ export function exportExamToPdf({
     description,
     totalMarks,
     passingScore,
+    duration,
     questions,
+    includeAnswers = true,
 }: {
     title: string;
     description?: string;
     totalMarks: number;
     passingScore: number;
+    duration?: number;
     questions: ExportQuestion[];
+    includeAnswers?: boolean;
 }) {
     const validQuestions = questions.filter((q) => q.text.trim());
     if (validQuestions.length === 0) {
@@ -45,6 +49,14 @@ export function exportExamToPdf({
     doc.setFillColor(4, 76, 148); // Spruce Dark Blue #044C94
     doc.rect(0, 0, pageWidth, 10, "F");
 
+    if (!includeAnswers) {
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(8.5);
+        doc.setTextColor(100, 116, 139);
+        doc.text("SPRUCE ACADEMIA  •  QUESTION PAPER", margin, y - 1);
+        y += 5;
+    }
+
     doc.setFont("helvetica", "bold");
     doc.setFontSize(18);
     doc.setTextColor(20, 20, 20);
@@ -64,11 +76,15 @@ export function exportExamToPdf({
     doc.setFont("helvetica", "bold");
     doc.setFontSize(9.5);
     doc.setTextColor(0, 120, 183); // Spruce Medium Blue #0078B7
-    doc.text(
-        `Questions: ${validQuestions.length}   |   Total Marks: ${totalMarks}   |   Passing Score: ${passingScore}`,
-        margin,
-        y
-    );
+    const metaParts = [
+        `Questions: ${validQuestions.length}`,
+        `Total Marks: ${totalMarks}`,
+        `Passing Score: ${passingScore}`,
+    ];
+    if (duration && duration > 0) {
+        metaParts.push(`Duration: ${duration} min`);
+    }
+    doc.text(metaParts.join("   |   "), margin, y);
     y += 5;
 
     doc.setDrawColor(225, 225, 230);
@@ -80,7 +96,7 @@ export function exportExamToPdf({
         const correctIdx =
             q.correctOptionIndex !== undefined
                 ? Number(q.correctOptionIndex)
-                : Number(q.correctAnswerIndex ?? 0);
+                : Number(q.correctAnswerIndex ?? -1);
 
         doc.setFont("helvetica", "bold");
         doc.setFontSize(11);
@@ -98,9 +114,9 @@ export function exportExamToPdf({
         });
         y += qLines.length * 5.5 + 3;
 
-        // Options (with Radio Circle + Green Highlight on Correct Answer)
+        // Options (highlight correct answer only when includeAnswers is true)
         q.options.forEach((opt, oIndex) => {
-            const isCorrect = oIndex === correctIdx;
+            const isCorrect = includeAnswers && oIndex === correctIdx;
             const labelPrefix = `${String.fromCharCode(65 + oIndex)}. `;
             const optLines = doc.splitTextToSize(
                 `${labelPrefix}${opt || "(Empty option)"}`,
@@ -119,7 +135,7 @@ export function exportExamToPdf({
             }
             doc.roundedRect(margin, y, contentWidth, boxHeight, 2, 2, "FD");
 
-            // Radio Circle (filled blue/green when correct, hollow when not)
+            // Radio Circle (filled when correct & answers included, hollow otherwise)
             const circleX = margin + 5;
             const circleY = y + boxHeight / 2;
             if (isCorrect) {
@@ -152,5 +168,5 @@ export function exportExamToPdf({
     });
 
     const safeName = (title.trim() || "Exam").replace(/[^a-zA-Z0-9]+/g, "_");
-    doc.save(`${safeName}_Questions_Answers.pdf`);
+    doc.save(`${safeName}_${includeAnswers ? "Questions_Answers" : "Question_Paper"}.pdf`);
 }

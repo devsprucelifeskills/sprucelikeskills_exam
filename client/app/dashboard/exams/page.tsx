@@ -8,6 +8,7 @@ import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import Sidebar from "@/components/Sidebar";
 import { formatExamDuration } from "@/lib/formatExamDuration";
+import { exportExamToPdf, type ExportQuestion } from "@/lib/exportExamPdf";
 
 interface ExamUser {
   name: string;
@@ -26,6 +27,8 @@ interface AvailableExam {
   eventId?: string | null;
   isAttempted?: boolean;
   showResult?: boolean;
+  allowQuestionPaperPdf?: boolean;
+  startTime?: string;
   is_mock?: boolean;
   isMockExam?: boolean;
 }
@@ -38,6 +41,50 @@ function AvailableExamsContent() {
   const [loading, setLoading] = useState(true);
   const [exams, setExams] = useState<AvailableExam[]>([]);
   const [user, setUser] = useState<ExamUser | null>(null);
+  const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+
+  const handleDownloadQuestionPaper = async (examId: string) => {
+    setPdfError(null);
+    setDownloadingPdfId(examId);
+    try {
+      const res = await axios.get<{
+        success: boolean;
+        message?: string;
+        exam?: {
+          title: string;
+          description?: string;
+          totalMarks: number;
+          passingScore: number;
+          duration?: number;
+          questions: ExportQuestion[];
+        };
+      }>(`${API_URL}/api/exam/${examId}/question-paper-pdf`, {
+        withCredentials: true,
+      });
+      if (res.data.success && res.data.exam) {
+        exportExamToPdf({
+          title: res.data.exam.title,
+          description: res.data.exam.description,
+          totalMarks: res.data.exam.totalMarks,
+          passingScore: res.data.exam.passingScore,
+          duration: res.data.exam.duration,
+          questions: res.data.exam.questions,
+          includeAnswers: false,
+        });
+      } else {
+        setPdfError(res.data.message || "Unable to download question paper PDF.");
+      }
+    } catch (err) {
+      if (axios.isAxiosError<{ message?: string }>(err)) {
+        setPdfError(err.response?.data?.message || "Question paper PDF download is not allowed for this exam.");
+      } else {
+        setPdfError("Failed to download question paper PDF.");
+      }
+    } finally {
+      setDownloadingPdfId(null);
+    }
+  };
 
   useEffect(() => {
     const init = async () => {
@@ -85,10 +132,10 @@ function AvailableExamsContent() {
   }
 
   return (
-    <div className="min-h-screen bg-white font-sans flex flex-col">
+    <div className="h-screen overflow-hidden bg-white font-sans flex flex-col">
       <Navbar user={user} />
 
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-1 min-h-0 overflow-hidden">
         <Sidebar role={user.role} />
 
         <main className="min-w-0 flex-1 overflow-y-auto p-4 md:p-8 max-w-6xl mx-auto w-full pb-20">
@@ -99,6 +146,20 @@ function AvailableExamsContent() {
             <h1 className="text-3xl md:text-4xl font-black text-zinc-900 tracking-tight">Available Exams</h1>
             <p className="text-zinc-500 mt-2 font-medium text-base md:text-lg">Select an assessment to begin your session.</p>
           </header>
+
+          {pdfError && (
+            <div className="mb-6 px-4 py-3 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-sm font-medium flex items-center justify-between gap-3">
+              <span>{pdfError}</span>
+              <button
+                type="button"
+                onClick={() => setPdfError(null)}
+                aria-label="Dismiss error"
+                className="text-red-500 hover:text-red-800 font-bold px-2"
+              >
+                ×
+              </button>
+            </div>
+          )}
 
           {exams.length === 0 ? (
             <div className="bg-white rounded-[32px] md:rounded-[40px] p-10 md:p-20 text-center border border-zinc-100 shadow-xl shadow-zinc-200/50 animate-in zoom-in-95 duration-700">
@@ -149,28 +210,56 @@ function AvailableExamsContent() {
                     </div>
                   </div>
 
-                  {exam.isAttempted ? (
-                    <div className="flex flex-col gap-2">
-                      <span className="w-full py-3 md:py-4 rounded-xl md:rounded-2xl bg-zinc-100 text-zinc-500 font-black text-[10px] md:text-xs text-center block">
-                        COMPLETED
-                      </span>
-                      {exam.showResult && (
-                        <Link
-                          href={`/dashboard/my-results/${exam._id}`}
-                          className="w-full py-3 md:py-4 rounded-xl md:rounded-2xl bg-blue-600 text-white font-black text-[10px] md:text-xs text-center block hover:bg-blue-700 transition-all duration-300 shadow-lg shadow-blue-500/20"
+                  <div className="flex flex-col gap-2">
+                    {exam.isAttempted ? (
+                      <>
+                        <span className="w-full py-3 md:py-4 rounded-xl md:rounded-2xl bg-zinc-100 text-zinc-500 font-black text-[10px] md:text-xs text-center block">
+                          COMPLETED
+                        </span>
+                        {exam.showResult && (
+                          <Link
+                            href={`/dashboard/my-results/${exam._id}`}
+                            className="w-full py-3 md:py-4 rounded-xl md:rounded-2xl bg-blue-600 text-white font-black text-[10px] md:text-xs text-center block hover:bg-blue-700 transition-all duration-300 shadow-lg shadow-blue-500/20"
+                          >
+                            VIEW RESULT
+                          </Link>
+                        )}
+                      </>
+                    ) : (
+                      <Link
+                        href={`/dashboard/exams/${exam._id}`}
+                        className="w-full py-3 md:py-4 rounded-xl md:rounded-2xl bg-blue-600 text-white font-black text-[10px] md:text-xs text-center block hover:bg-blue-700 transition-all duration-300 shadow-xl shadow-blue-500/20 active:scale-95"
+                      >
+                        START EXAM
+                      </Link>
+                    )}
+
+                    {Boolean(exam.allowQuestionPaperPdf) &&
+                      (Boolean(exam.is_mock || exam.isMockExam) ||
+                        !exam.startTime ||
+                        new Date() >= new Date(exam.startTime)) && (
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadQuestionPaper(exam._id)}
+                          disabled={downloadingPdfId === exam._id}
+                          className="w-full py-2.5 md:py-3 px-3 rounded-xl md:rounded-2xl border border-zinc-200 bg-zinc-50 text-zinc-700 font-bold text-[10px] md:text-xs hover:bg-zinc-900 hover:text-white hover:border-zinc-900 transition-all duration-300 flex items-center justify-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
                         >
-                          VIEW RESULT
-                        </Link>
+                          {downloadingPdfId === exam._id ? (
+                            <>
+                              <span className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                              <span>Preparing PDF...</span>
+                            </>
+                          ) : (
+                            <>
+                              <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                              </svg>
+                              <span>Download Question Paper PDF</span>
+                            </>
+                          )}
+                        </button>
                       )}
-                    </div>
-                  ) : (
-                    <Link
-                      href={`/dashboard/exams/${exam._id}`}
-                      className="w-full py-3 md:py-4 rounded-xl md:rounded-2xl bg-blue-600 text-white font-black text-[10px] md:text-xs text-center block hover:bg-blue-700 transition-all duration-300 shadow-xl shadow-blue-500/20 active:scale-95"
-                    >
-                      START EXAM
-                    </Link>
-                  )}
+                  </div>
                 </div>
               ))}
             </div>

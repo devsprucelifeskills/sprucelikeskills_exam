@@ -23,9 +23,11 @@ interface ManagedExam {
   isInterviewPrep?: boolean;
   isActive: boolean;
   showResult: boolean;
+  allowQuestionPaperPdf?: boolean;
   startTime: string;
   duration: number | string | null;
-  questions: unknown[];
+  questions?: unknown[];
+  questionCount?: number;
   totalMarks: number;
   questionsPerStudent?: number;
 }
@@ -108,6 +110,32 @@ export default function ManageExams() {
     }
   };
 
+  const handleToggleQuestionPaperPdf = async (examId: string) => {
+    const target = exams.find((e) => e._id === examId);
+    const message = target?.allowQuestionPaperPdf
+      ? `Disable Question Paper PDF download for "${target?.title || "this exam"}"?`
+      : `Allow students to download Question Paper PDF for "${target?.title || "this exam"}"?`;
+    if (!confirm(message)) return;
+
+    try {
+      const res = await axios.patch(
+        `${API_URL}/api/exam/admin/toggle-question-paper-pdf/${examId}`,
+        {},
+        { withCredentials: true }
+      );
+      if (res.data.success) {
+        setExams((prev) =>
+          prev.map((e) =>
+            e._id === examId ? { ...e, allowQuestionPaperPdf: Boolean(res.data.allowQuestionPaperPdf) } : e
+          )
+        );
+      }
+    } catch (err) {
+      console.error(err);
+      alert("Failed to update PDF download permission");
+    }
+  };
+
   const handleDelete = async (examId: string) => {
     if (!confirm("Are you sure you want to delete this exam? This action cannot be undone.")) return;
     try {
@@ -140,10 +168,10 @@ export default function ManageExams() {
   });
 
   return (
-    <div className="min-h-screen bg-white font-sans flex flex-col">
+    <div className="h-screen overflow-hidden bg-white font-sans flex flex-col">
       <Navbar user={user} />
       
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-1 min-h-0 overflow-hidden">
         <Sidebar role={user.role} />
         
         <main className="min-w-0 flex-1 overflow-y-auto p-4 md:p-8 max-w-6xl mx-auto w-full pb-20">
@@ -240,12 +268,16 @@ export default function ManageExams() {
                       <span className={`px-2.5 py-0.5 text-[9px] font-black rounded-full uppercase tracking-wider ${exam.showResult ? 'bg-indigo-50 text-indigo-700 border border-indigo-200' : 'bg-zinc-100 text-zinc-500'}`}>
                         {exam.showResult ? '📊 Results Visible' : '🔒 Results Hidden'}
                       </span>
+
+                      <span className={`px-2.5 py-0.5 text-[9px] font-black rounded-full uppercase tracking-wider ${exam.allowQuestionPaperPdf ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-zinc-100 text-zinc-500'}`}>
+                        {exam.allowQuestionPaperPdf ? 'PDF Allowed' : 'PDF Off'}
+                      </span>
                     </div>
 
                     <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-x-6 gap-y-2 text-[10px] md:text-xs font-bold text-zinc-400">
                       <div className="flex items-center gap-2"><span className="text-base md:text-lg">📅</span> {new Date(exam.startTime).toLocaleDateString()}</div>
                       <div className="flex items-center gap-2"><span className="text-base md:text-lg">⏱️</span> {formatExamDuration(exam.duration)}</div>
-                      <div className="flex items-center gap-2"><span className="text-base md:text-lg">❓</span> {exam.questions.length} Qs</div>
+                      <div className="flex items-center gap-2"><span className="text-base md:text-lg">❓</span> {exam.questionCount ?? exam.questions?.length ?? 0} Qs</div>
                       <div className="flex items-center gap-2"><span className="text-base md:text-lg">🎯</span> {exam.totalMarks} Marks</div>
 
                       {typeof exam.questionsPerStudent === "number" && exam.questionsPerStudent > 0 && (
@@ -289,6 +321,18 @@ export default function ManageExams() {
                       }`}
                     >
                       {exam.showResult ? 'HIDE RESULTS' : 'PUBLISH RESULTS'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleQuestionPaperPdf(exam._id)}
+                      title={exam.allowQuestionPaperPdf ? "Disable question paper PDF download for students" : "Allow students to download question paper PDF"}
+                      className={`flex-1 sm:flex-none px-4 md:px-5 py-3 rounded-lg md:rounded-xl text-[10px] md:text-xs font-black transition-all duration-300 text-center ${
+                        exam.allowQuestionPaperPdf
+                          ? 'bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-600 hover:text-white'
+                          : 'bg-zinc-100 text-zinc-600 hover:bg-blue-600 hover:text-white'
+                      }`}
+                    >
+                      {exam.allowQuestionPaperPdf ? 'DISABLE PDF' : 'ALLOW PDF'}
                     </button>
                     <button
                       onClick={() => handleDelete(exam._id)}

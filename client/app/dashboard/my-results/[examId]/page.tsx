@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import Sidebar from "@/components/Sidebar";
+import { exportExamToPdf, type ExportQuestion } from "@/lib/exportExamPdf";
 
 interface DetailUser {
   name: string;
@@ -22,6 +23,7 @@ interface DetailExam {
   passingScore?: number;
   duration?: number;
   showResult?: boolean;
+  allowQuestionPaperPdf?: boolean;
 }
 
 interface QuestionResult {
@@ -134,31 +136,6 @@ function DownloadIcon({ className = "w-4 h-4" }: { className?: string }) {
     </svg>
   );
 }
-
-const escapeHtml = (value: unknown): string =>
-  String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-
-const sanitizeSafeUrl = (url?: string): string => {
-  if (!url) return "";
-  const trimmed = url.trim();
-  if (trimmed.startsWith("https://") || trimmed.startsWith("http://") || trimmed.startsWith("/")) {
-    return trimmed;
-  }
-  return "";
-};
-
-const sanitizeFilename = (name?: string): string => {
-  const cleaned = (name || "Exam")
-    .trim()
-    .replace(/[<>:"/\\|?*\x00-\x1f]/g, "")
-    .replace(/\s+/g, "_");
-  return cleaned || "Exam";
-};
 
 export default function ExamResultDetailPage({ params }: { params: Promise<{ examId: string }> }) {
   const { examId } = use(params);
@@ -333,6 +310,55 @@ export default function ExamResultDetailPage({ params }: { params: Promise<{ exa
     );
   }
 
+  const handleDownloadQuestionPaperPdf = async () => {
+    if (downloadingPdf) return;
+    setPdfNotice(null);
+    setDownloadingPdf(true);
+    try {
+      const res = await axios.get<{
+        success: boolean;
+        message?: string;
+        exam?: {
+          title: string;
+          description?: string;
+          totalMarks: number;
+          passingScore: number;
+          duration?: number;
+          questions: ExportQuestion[];
+        };
+      }>(`${API_URL}/api/exam/${examId}/question-paper-pdf`, {
+        withCredentials: true,
+      });
+
+      if (res.data.success && res.data.exam) {
+        exportExamToPdf({
+          title: res.data.exam.title,
+          description: res.data.exam.description,
+          totalMarks: res.data.exam.totalMarks,
+          passingScore: res.data.exam.passingScore,
+          duration: res.data.exam.duration,
+          questions: res.data.exam.questions,
+          includeAnswers: false,
+        });
+      } else {
+        setPdfNotice(res.data.message || "Unable to download question paper PDF.");
+      }
+    } catch (err) {
+      if (axios.isAxiosError<{ message?: string }>(err)) {
+        setPdfNotice(
+          err.response?.data?.message || "Question paper PDF download is not enabled for this exam."
+        );
+      } else {
+        setPdfNotice("Failed to download question paper PDF. Please try again.");
+      }
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const canDownloadQuestionPaper =
+    Boolean(exam?.allowQuestionPaperPdf) || user.role === "admin" || user.role === "trainer";
+
   // When results are pending/hidden by instructor
   if (!showResult || !result?.questions) {
     return (
@@ -348,6 +374,23 @@ export default function ExamResultDetailPage({ params }: { params: Promise<{ exa
               <ArrowLeftIcon className="w-4 h-4" />
               <span>Back to My Results</span>
             </Link>
+
+            {pdfNotice && (
+              <div className="mb-6 px-4 py-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs sm:text-sm font-medium flex items-center justify-between gap-3">
+                <span className="inline-flex items-center gap-2">
+                  <AlertIcon className="w-4 h-4 shrink-0" />
+                  <span>{pdfNotice}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPdfNotice(null)}
+                  aria-label="Dismiss notice"
+                  className="text-amber-600 hover:text-amber-900 p-1"
+                >
+                  <XIcon className="w-4 h-4" />
+                </button>
+              </div>
+            )}
 
             <div className="bg-white rounded-3xl p-8 md:p-14 text-center border border-zinc-200/80 shadow-sm">
               <div className="w-16 h-16 bg-amber-50 text-amber-600 rounded-2xl flex items-center justify-center mx-auto mb-6 border border-amber-100">
@@ -382,10 +425,30 @@ export default function ExamResultDetailPage({ params }: { params: Promise<{ exa
                 </div>
               )}
 
-              <div>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                {canDownloadQuestionPaper && (
+                  <button
+                    type="button"
+                    onClick={handleDownloadQuestionPaperPdf}
+                    disabled={downloadingPdf}
+                    className="inline-flex items-center gap-2 px-6 py-3.5 bg-blue-600 text-white rounded-xl font-bold text-sm hover:bg-blue-700 transition-all shadow-md disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    {downloadingPdf ? (
+                      <>
+                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                        <span>Preparing PDF...</span>
+                      </>
+                    ) : (
+                      <>
+                        <DownloadIcon className="w-4 h-4" />
+                        <span>Download Question Paper PDF</span>
+                      </>
+                    )}
+                  </button>
+                )}
                 <Link
                   href="/dashboard/my-results"
-                  className="inline-flex items-center gap-2 px-8 py-3.5 bg-zinc-900 text-white rounded-xl font-bold text-sm hover:bg-blue-600 transition-all shadow-md"
+                  className="inline-flex items-center gap-2 px-8 py-3.5 bg-zinc-900 text-white rounded-xl font-bold text-sm hover:bg-zinc-800 transition-all shadow-md"
                 >
                   Return to Results List
                 </Link>
@@ -417,386 +480,6 @@ export default function ExamResultDetailPage({ params }: { params: Promise<{ exa
     return true;
   });
 
-  const handleDownloadPdf = () => {
-    if (!questions.length || downloadingPdf) return;
-    setPdfNotice(null);
-    setDownloadingPdf(true);
-
-    const origin = window.location.origin;
-    const logoUrl = `${origin}/spruceLogo.png`;
-    const pdfTitle = `${sanitizeFilename(exam?.title)}_Questions_Review`;
-    const generatedAt = formatIST(new Date().toISOString());
-
-    const questionsHtml = questions
-      .map((q, idx) => {
-        const isSkipped =
-          q.studentSelectedOptionIndex === null || q.studentSelectedOptionIndex === undefined;
-        const studentOptionIdx = !isSkipped ? Number(q.studentSelectedOptionIndex) : null;
-        const correctOptionIdx = Number(q.correctOptionIndex);
-        const questionNum = q.displayIndex || idx + 1;
-        const options = Array.isArray(q.options) ? q.options : [];
-        const questionMarks = q.marks ?? 1;
-        const safeImg = sanitizeSafeUrl(q.image);
-
-        const statusLabel = q.isCorrect
-          ? "CORRECT"
-          : isSkipped
-          ? "UNANSWERED"
-          : "INCORRECT";
-        const statusClass = q.isCorrect
-          ? "badge-correct"
-          : isSkipped
-          ? "badge-unanswered"
-          : "badge-incorrect";
-
-        const optionsHtml = options
-          .map((opt, optIdx) => {
-            const letter = String.fromCharCode(65 + optIdx);
-            const isStudentChoice = studentOptionIdx === optIdx;
-            const isCorrectOption = correctOptionIdx === optIdx;
-            const optClass =
-              isStudentChoice && isCorrectOption
-                ? "opt opt-correct"
-                : isStudentChoice && !isCorrectOption
-                ? "opt opt-incorrect"
-                : isCorrectOption
-                ? "opt opt-correct"
-                : "opt";
-            const tag =
-              isStudentChoice && isCorrectOption
-                ? `<span class="opt-tag tag-correct">Your Answer &amp; Correct</span>`
-                : isStudentChoice && !isCorrectOption
-                ? `<span class="opt-tag tag-incorrect">Your Answer</span>`
-                : isCorrectOption
-                ? `<span class="opt-tag tag-correct">Correct Answer</span>`
-                : "";
-
-            return `
-              <div class="${optClass}">
-                <div class="opt-left">
-                  <span class="opt-letter">${letter}</span>
-                  <span class="opt-text">${escapeHtml(opt)}</span>
-                </div>
-                ${tag}
-              </div>
-            `;
-          })
-          .join("");
-
-        const yourRespText =
-          isSkipped || studentOptionIdx === null
-            ? "Not Attempted"
-            : `Option ${String.fromCharCode(65 + studentOptionIdx)}: ${escapeHtml(
-                options[studentOptionIdx] ?? "Unavailable"
-              )}`;
-        const correctRespText = `Option ${String.fromCharCode(65 + correctOptionIdx)}: ${escapeHtml(
-          options[correctOptionIdx] ?? "Unavailable"
-        )}`;
-
-        return `
-          <section class="q-card">
-            <div class="q-head">
-              <div class="q-title-wrap">
-                <span class="q-num">${questionNum}</span>
-                <span class="q-label">Question ${questionNum}</span>
-              </div>
-              <div class="q-meta">
-                <span class="marks">${questionMarks} ${questionMarks === 1 ? "Mark" : "Marks"}</span>
-                <span class="badge ${statusClass}">${statusLabel}</span>
-              </div>
-            </div>
-            <p class="q-text">${escapeHtml(q.text)}</p>
-            ${safeImg ? `<div class="q-img-wrap"><img src="${escapeHtml(safeImg)}" alt="Question ${questionNum}" class="q-img" /></div>` : ""}
-            <div class="opt-list">${optionsHtml}</div>
-            <div class="q-summary">
-              <div><strong>Your Response:</strong> ${yourRespText}</div>
-              <div><strong>Correct Answer:</strong> ${correctRespText}</div>
-            </div>
-          </section>
-        `;
-      })
-      .join("");
-
-    const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <title>${escapeHtml(pdfTitle)}</title>
-  <style>
-    @page { size: A4; margin: 12mm; }
-    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
-      color: #18181b;
-      background: #ffffff;
-      font-size: 12px;
-      line-height: 1.45;
-    }
-    .doc-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 16px;
-      padding-bottom: 12px;
-      border-bottom: 2px solid #e4e4e7;
-      margin-bottom: 14px;
-    }
-    .brand { display: flex; align-items: center; gap: 10px; }
-    .brand img { height: 30px; width: auto; }
-    .brand-sub { font-size: 9px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: #71717a; }
-    .doc-meta { text-align: right; font-size: 10px; color: #52525b; }
-    .hero {
-      border: 1px solid #e4e4e7;
-      border-radius: 14px;
-      padding: 14px 16px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 16px;
-      margin-bottom: 12px;
-      background: #fafafa;
-    }
-    .exam-title { font-size: 18px; font-weight: 800; margin: 0 0 4px 0; color: #09090b; }
-    .exam-desc { font-size: 11px; color: #52525b; margin: 0 0 8px 0; }
-    .exam-info { font-size: 10px; color: #52525b; display: flex; flex-wrap: wrap; gap: 12px; }
-    .score-box {
-      background: #18181b;
-      color: #ffffff;
-      border-radius: 12px;
-      padding: 10px 16px;
-      text-align: center;
-      min-width: 128px;
-      flex-shrink: 0;
-    }
-    .score-label { font-size: 9px; text-transform: uppercase; letter-spacing: 0.1em; color: #a1a1aa; font-weight: 700; }
-    .score-val { font-size: 20px; font-weight: 800; margin: 2px 0; }
-    .score-val span { font-size: 11px; color: #a1a1aa; font-weight: 600; }
-    .score-status { font-size: 10px; font-weight: 800; letter-spacing: 0.06em; }
-    .status-pass { color: #34d399; }
-    .status-fail { color: #fb7185; }
-    .summary-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 8px;
-      margin-bottom: 16px;
-    }
-    .sum-card {
-      border: 1px solid #e4e4e7;
-      border-radius: 10px;
-      padding: 8px 10px;
-      background: #ffffff;
-    }
-    .sum-label { font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: #71717a; }
-    .sum-val { font-size: 16px; font-weight: 800; margin-top: 2px; }
-    .sum-green { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
-    .sum-red { background: #fff1f2; border-color: #fecdd3; color: #9f1239; }
-    .sum-amber { background: #fffbeb; border-color: #fde68a; color: #92400e; }
-    .q-card {
-      border: 1px solid #e4e4e7;
-      border-radius: 12px;
-      padding: 12px 14px;
-      margin-bottom: 10px;
-      break-inside: avoid;
-      page-break-inside: avoid;
-    }
-    .q-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 6px;
-    }
-    .q-title-wrap { display: flex; align-items: center; gap: 7px; }
-    .q-num {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 20px;
-      height: 20px;
-      border-radius: 6px;
-      background: #18181b;
-      color: #ffffff;
-      font-size: 10px;
-      font-weight: 800;
-    }
-    .q-label { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: #52525b; }
-    .q-meta { display: flex; align-items: center; gap: 6px; }
-    .marks { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: #f4f4f5; color: #52525b; }
-    .badge { font-size: 9px; font-weight: 800; padding: 2px 8px; border-radius: 999px; letter-spacing: 0.05em; }
-    .badge-correct { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
-    .badge-incorrect { background: #fff1f2; color: #be123c; border: 1px solid #fecdd3; }
-    .badge-unanswered { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
-    .q-text { font-size: 12.5px; font-weight: 700; margin: 0 0 8px 0; color: #09090b; white-space: pre-wrap; word-break: break-word; }
-    .q-img-wrap { margin-bottom: 8px; }
-    .q-img { max-width: 100%; max-height: 180px; border-radius: 8px; border: 1px solid #e4e4e7; object-fit: contain; }
-    .opt-list { display: flex; flex-direction: column; gap: 5px; margin-bottom: 8px; }
-    .opt {
-      border: 1px solid #e4e4e7;
-      background: #fafafa;
-      border-radius: 8px;
-      padding: 6px 9px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      font-size: 11px;
-    }
-    .opt-correct { border-color: #10b981; background: #ecfdf5; }
-    .opt-incorrect { border-color: #f43f5e; background: #fff1f2; }
-    .opt-left { display: flex; align-items: flex-start; gap: 7px; min-width: 0; }
-    .opt-letter {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 18px;
-      height: 18px;
-      border-radius: 5px;
-      background: #e4e4e7;
-      color: #3f3f46;
-      font-weight: 800;
-      font-size: 10px;
-      flex-shrink: 0;
-    }
-    .opt-correct .opt-letter { background: #059669; color: #ffffff; }
-    .opt-incorrect .opt-letter { background: #e11d48; color: #ffffff; }
-    .opt-text { word-break: break-word; }
-    .opt-tag { font-size: 9px; font-weight: 800; padding: 2px 6px; border-radius: 4px; white-space: nowrap; flex-shrink: 0; }
-    .tag-correct { background: #059669; color: #ffffff; }
-    .tag-incorrect { background: #e11d48; color: #ffffff; }
-    .q-summary {
-      background: #f4f4f5;
-      border-radius: 8px;
-      padding: 6px 9px;
-      font-size: 10px;
-      color: #3f3f46;
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      gap: 6px 14px;
-    }
-    .footer {
-      margin-top: 14px;
-      padding-top: 8px;
-      border-top: 1px solid #e4e4e7;
-      display: flex;
-      justify-content: space-between;
-      font-size: 9px;
-      color: #71717a;
-    }
-  </style>
-</head>
-<body>
-  <header class="doc-header">
-    <div class="brand">
-      <img src="${escapeHtml(logoUrl)}" alt="Spruce Academia" />
-      <span class="brand-sub">Examination Platform · Question Review</span>
-    </div>
-    <div class="doc-meta">
-      <div><strong>${escapeHtml(user.name)}</strong></div>
-      <div>${escapeHtml(user.email)}</div>
-    </div>
-  </header>
-
-  <section class="hero">
-    <div>
-      <h1 class="exam-title">${escapeHtml(exam?.title || "Exam Result")}</h1>
-      ${exam?.description ? `<p class="exam-desc">${escapeHtml(exam.description)}</p>` : ""}
-      <div class="exam-info">
-        <span><strong>Submitted (IST):</strong> ${escapeHtml(formatIST(result.submittedAt))}</span>
-        <span><strong>Passing Score:</strong> ${escapeHtml(exam?.passingScore ?? "N/A")}</span>
-        <span><strong>Total Questions:</strong> ${totalQuestions}</span>
-      </div>
-    </div>
-    <div class="score-box">
-      <div class="score-label">Final Score</div>
-      <div class="score-val">${score} <span>/ ${totalMarks}</span></div>
-      <div class="score-status ${result.isPassed ? "status-pass" : "status-fail"}">
-        ${result.isPassed ? "PASSED" : "FAILED"} · ${percentage}%
-      </div>
-    </div>
-  </section>
-
-  <section class="summary-grid">
-    <div class="sum-card"><div class="sum-label">Total Questions</div><div class="sum-val">${totalQuestions}</div></div>
-    <div class="sum-card sum-green"><div class="sum-label">Correct</div><div class="sum-val">${correctCount}</div></div>
-    <div class="sum-card sum-red"><div class="sum-label">Incorrect</div><div class="sum-val">${incorrectCount}</div></div>
-    <div class="sum-card sum-amber"><div class="sum-label">Unanswered</div><div class="sum-val">${unansweredCount}</div></div>
-  </section>
-
-  ${questionsHtml}
-
-  <footer class="footer">
-    <span>Spruce Academia · Exam Questions &amp; Answer Review</span>
-    <span>Generated on ${escapeHtml(generatedAt)} IST</span>
-  </footer>
-</body>
-</html>`;
-
-    const existing = document.getElementById("exam-pdf-print-frame");
-    if (existing) existing.remove();
-
-    const iframe = document.createElement("iframe");
-    iframe.id = "exam-pdf-print-frame";
-    iframe.setAttribute("aria-hidden", "true");
-    iframe.style.position = "fixed";
-    iframe.style.right = "0";
-    iframe.style.bottom = "0";
-    iframe.style.width = "0";
-    iframe.style.height = "0";
-    iframe.style.border = "0";
-    iframe.style.opacity = "0";
-
-    const originalTitle = document.title;
-    let printed = false;
-
-    const triggerPrint = () => {
-      if (printed) return;
-      printed = true;
-      try {
-        document.title = pdfTitle;
-        const win = iframe.contentWindow;
-        if (!win) {
-          throw new Error("Print frame unavailable");
-        }
-        win.focus();
-        win.print();
-      } catch {
-        setPdfNotice("Unable to open PDF print dialog in this browser. Please try using Ctrl+P.");
-      } finally {
-        setDownloadingPdf(false);
-        setTimeout(() => {
-          document.title = originalTitle;
-          iframe.remove();
-        }, 1500);
-      }
-    };
-
-    iframe.onload = () => {
-      const imgs = Array.from(iframe.contentDocument?.images || []);
-      if (imgs.length === 0) {
-        triggerPrint();
-        return;
-      }
-      let settled = 0;
-      const done = () => {
-        settled += 1;
-        if (settled >= imgs.length) triggerPrint();
-      };
-      imgs.forEach((img) => {
-        if (img.complete) done();
-        else {
-          img.addEventListener("load", done, { once: true });
-          img.addEventListener("error", done, { once: true });
-        }
-      });
-      setTimeout(triggerPrint, 2500);
-    };
-
-    iframe.srcdoc = html;
-    document.body.appendChild(iframe);
-  };
-
   return (
     <div className="h-screen overflow-hidden bg-zinc-50/70 font-sans flex flex-col">
       <Navbar user={user} />
@@ -818,24 +501,26 @@ export default function ExamResultDetailPage({ params }: { params: Promise<{ exa
               <span className="hidden sm:inline text-[11px] font-bold text-zinc-400 uppercase tracking-widest">
                 Performance Review
               </span>
-              <button
-                type="button"
-                onClick={handleDownloadPdf}
-                disabled={downloadingPdf || totalQuestions === 0}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-zinc-900 text-white text-xs font-bold hover:bg-blue-600 transition-all shadow-sm active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
-              >
-                {downloadingPdf ? (
-                  <>
-                    <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    <span>Preparing PDF...</span>
-                  </>
-                ) : (
-                  <>
-                    <DownloadIcon className="w-3.5 h-3.5" />
-                    <span>Download PDF</span>
-                  </>
-                )}
-              </button>
+              {canDownloadQuestionPaper && (
+                <button
+                  type="button"
+                  onClick={handleDownloadQuestionPaperPdf}
+                  disabled={downloadingPdf || totalQuestions === 0}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-zinc-900 text-white text-xs font-bold hover:bg-blue-600 transition-all shadow-sm active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+                >
+                  {downloadingPdf ? (
+                    <>
+                      <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <span>Preparing PDF...</span>
+                    </>
+                  ) : (
+                    <>
+                      <DownloadIcon className="w-3.5 h-3.5" />
+                      <span>Download Question Paper PDF</span>
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           </div>
 

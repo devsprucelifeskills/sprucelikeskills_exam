@@ -54,6 +54,10 @@ const examSchema = new mongoose.Schema(
             type: Boolean,
             default: false,
         },
+        allowQuestionPaperPdf: {
+            type: Boolean,
+            default: false,
+        },
         eventId: {
             type: mongoose.Schema.Types.ObjectId,
             ref: 'Event',

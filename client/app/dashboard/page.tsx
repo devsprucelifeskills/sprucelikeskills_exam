@@ -124,13 +124,13 @@ export default function Dashboard() {
   };
 
   return (
-    <div className="min-h-screen bg-white font-sans flex flex-col">
+    <div className="h-screen overflow-hidden bg-white font-sans flex flex-col">
       <Navbar user={user} />
       
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-1 min-h-0 overflow-hidden">
         <Sidebar role={user.role} />
         
-        <main className="flex-1 overflow-y-auto p-4 md:p-8 max-w-7xl mx-auto w-full pb-20">
+        <main className="min-w-0 flex-1 overflow-y-auto p-4 md:p-8 max-w-7xl mx-auto w-full pb-20">
           <header className="mb-8 md:mb-12 animate-in fade-in slide-in-from-top-4 duration-700">
             <div className="inline-flex items-center gap-2 px-3 py-1 bg-blue-50 text-blue-600 rounded-full text-[10px] md:text-xs font-bold mb-4 border border-blue-100">
               <span className="w-2 h-2 bg-blue-600 rounded-full animate-pulse" />

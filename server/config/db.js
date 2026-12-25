@@ -1,7 +1,4 @@
 import mongoose from "mongoose";
-import dotenv from "dotenv";
-
-dotenv.config();
 
 const connectDB = (uri, name) => {
     const conn = mongoose.createConnection(uri, {

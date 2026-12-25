@@ -33,6 +33,7 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
   const [passingScore, setPassingScore] = useState<number>(40);
   const [totalMarks, setTotalMarks] = useState<number>(100);
   const [selectedCourse, setSelectedCourse] = useState("");
+  const [eventId, setEventId] = useState<string | null>(null);
   const [selectedBatches, setSelectedBatches] = useState<string[]>([]);
   const [allowedStudents, setAllowedStudents] = useState<string[]>([]);
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -42,6 +43,7 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
   const [isInterviewPrep, setIsInterviewPrep] = useState(false);
   const [questionsPerStudent, setQuestionsPerStudent] = useState<number>(0);
   const [showResult, setShowResult] = useState(false);
+  const [allowQuestionPaperPdf, setAllowQuestionPaperPdf] = useState(false);
 
   // Data States
   const [courses, setCourses] = useState<any[]>([]);
@@ -86,6 +88,7 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
           setPassingScore(e.passingScore);
           setTotalMarks(e.totalMarks);
           setSelectedCourse(e.courseId || "");
+          setEventId(e.eventId || null);
           setSelectedBatches(e.batchIds || []);
           setAllowedStudents(e.allowedStudents || []);
           setQuestions(e.questions);
@@ -95,6 +98,7 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
           setIsInterviewPrep(!!e.isInterviewPrep);
           setQuestionsPerStudent(e.questionsPerStudent || 0);
           setShowResult(!!e.showResult);
+          setAllowQuestionPaperPdf(Boolean(e.allowQuestionPaperPdf));
         }
 
         // Fetch Courses
@@ -250,7 +254,7 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
       ? Math.max(1, Math.round((endObj.getTime() - startObj.getTime()) / 60000))
       : duration;
 
-    if (!isMock && !isPublic && (!selectedCourse || selectedBatches.length === 0)) {
+    if (!isMock && !isPublic && !eventId && (!selectedCourse || selectedBatches.length === 0)) {
       alert("Please fill all basic details, select at least one batch, and provide a start time.");
       setSaving(false);
       return;
@@ -261,9 +265,10 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
         title,
         description,
         duration: computedDuration,
-        courseId: selectedCourse || null,
-        batchIds: isMock ? [] : selectedBatches,
-        allowedStudents: isMock ? [] : allowedStudents,
+        eventId: eventId || null,
+        courseId: eventId ? null : (selectedCourse || null),
+        batchIds: isMock || isPublic || eventId ? [] : selectedBatches,
+        allowedStudents: isMock || isPublic || eventId ? [] : allowedStudents,
         passingScore,
         totalMarks,
         questions,
@@ -275,7 +280,8 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
         isInterviewPrep: isMock ? isInterviewPrep : false,
         questionsPerStudent: isMock ? questionsPerStudent : 0,
         enableAntiCheating,
-        showResult
+        showResult,
+        allowQuestionPaperPdf
       }, { withCredentials: true });
 
       if (res.data.success) {
@@ -299,13 +305,13 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
   }
 
   return (
-    <div className="min-h-screen bg-white font-sans flex flex-col">
+    <div className="h-screen overflow-hidden bg-white font-sans flex flex-col">
       <Navbar user={user} />
 
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-1 min-h-0 overflow-hidden">
         <Sidebar role={user.role} />
 
-        <main className="flex-1 overflow-y-auto p-8 max-w-5xl mx-auto w-full pb-20">
+        <main className="min-w-0 flex-1 overflow-y-auto p-4 md:p-8 max-w-5xl mx-auto w-full pb-20">
           <header className="mb-10">
             <div className="flex items-center gap-4 mb-4">
               <button onClick={() => router.back()} className="w-10 h-10 rounded-full bg-white  border border-zinc-200  flex items-center justify-center text-zinc-600  hover:bg-zinc-50 transition-colors">←</button>
@@ -456,7 +462,21 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
                 </>
               )}
 
-              {!isPublic && (
+              {eventId && !isMock && (
+                <div className="mb-6 p-4 bg-amber-50/80 border border-amber-200 rounded-2xl flex items-start gap-3">
+                  <svg className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  <div>
+                    <p className="text-sm font-bold text-amber-900">Event-Gated Exam Linked</p>
+                    <p className="text-xs text-amber-700 mt-1 leading-relaxed">
+                      This exam is linked to a platform event. Its event association will be preserved when saving. Course, batch, and student roster selections are not needed.
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {!isMock && !isPublic && !eventId && (
                 <>
                   <div className="mb-8">
                     <label className="block text-sm font-medium text-zinc-700  mb-2">Select Course</label>
@@ -595,6 +615,35 @@ export default function EditExam({ params }: { params: Promise<{ id: string }> }
                   >
                     <span
                       className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-300 ${showResult ? 'translate-x-6' : 'translate-x-0'
+                        }`}
+                    />
+                  </button>
+                </div>
+
+                {/* Allow Question Paper PDF Download Toggle */}
+                <div className="p-4 rounded-2xl border-2 border-dashed border-blue-200 bg-blue-50/60 flex items-start justify-between gap-4">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <svg className="w-5 h-5 text-blue-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                      </svg>
+                      <p className="text-sm font-bold text-zinc-900">Allow Students to Download Question Paper PDF</p>
+                    </div>
+                    <p className="text-xs text-zinc-600 mt-1 max-w-md leading-relaxed">
+                      When enabled, authorized students can download this exam&apos;s question paper as a PDF (without correct answers). Disabled by default.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={allowQuestionPaperPdf}
+                    onClick={() => setAllowQuestionPaperPdf(prev => !prev)}
+                    className={`relative flex-shrink-0 w-12 h-6 rounded-full transition-colors duration-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${allowQuestionPaperPdf ? 'bg-blue-600' : 'bg-zinc-300'
+                      }`}
+                    aria-label="Allow Students to Download Question Paper PDF"
+                  >
+                    <span
+                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow-md transition-transform duration-300 ${allowQuestionPaperPdf ? 'translate-x-6' : 'translate-x-0'
                         }`}
                     />
                   </button>
